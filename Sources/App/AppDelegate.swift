@@ -72,7 +72,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         closePopover()
 
         let pop = NSPopover()
-        pop.contentSize = NSSize(width: 290, height: 240)
+        pop.contentSize = NSSize(width: 300, height: 350)
         pop.behavior = .transient
         pop.animates = true
         pop.contentViewController = NSHostingController(rootView: MenuBarView())
@@ -147,29 +147,40 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let dotColor: NSColor = {
             if !hasAX { return .systemOrange }
-            return isActive ? .systemGreen : .systemGray
+            return isActive ? .systemGreen : NSColor(white: 0.65, alpha: 1.0)
         }()
 
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        let config = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
         guard let glyph = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "M-tovik")?
             .withSymbolConfiguration(config) else { return }
 
-        let width: CGFloat = 28
+        let width: CGFloat = 32
         let height: CGFloat = 18
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            // Black pill badge so the icon stays crisp white even on a completely light/white menu bar.
+            let pillRect = NSRect(x: 0.5, y: 1.0, width: width - 1.0, height: height - 2.0)
+            let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 4.5, yRadius: 4.5)
+            NSColor.black.withAlphaComponent(0.92).setFill()
+            pillPath.fill()
+
+            NSColor.white.withAlphaComponent(0.22).setStroke()
+            pillPath.lineWidth = 0.75
+            pillPath.stroke()
+
             let glyphRect = NSRect(
-                x: 0,
-                y: (height - glyph.size.height) / 2,
+                x: 4.0,
+                y: (height - glyph.size.height) / 2.0,
                 width: glyph.size.width,
                 height: glyph.size.height
             )
             glyph.draw(in: glyphRect)
 
-            let dotSize: CGFloat = 6
+            let dotSize: CGFloat = 5.5
             let dotRect = NSRect(
-                x: width - dotSize - 1,
-                y: (height - dotSize) / 2,
+                x: width - dotSize - 4.0,
+                y: (height - dotSize) / 2.0,
                 width: dotSize,
                 height: dotSize
             )

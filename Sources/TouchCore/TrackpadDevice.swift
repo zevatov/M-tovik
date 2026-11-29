@@ -25,6 +25,53 @@ public struct TrackpadDeviceInfo: Identifiable, Equatable, Sendable {
     )
 }
 
+/// Selectable hardware trackpad model presets so users do not depend on automatic detection.
+public enum TrackpadModelPreset: String, CaseIterable, Sendable, Codable, Identifiable {
+    case auto = "auto"
+    case macBookAir13 = "mba_13"
+    case macBookAir15 = "mba_15"
+    case macBookPro14 = "mbp_14"
+    case macBookPro16 = "mbp_16"
+    case magicTrackpad = "magic_trackpad"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .auto: return "Авто (по железу)"
+        case .macBookAir13: return "MacBook Air 13\""
+        case .macBookAir15: return "MacBook Air 15\""
+        case .macBookPro14: return "MacBook Pro 14\""
+        case .macBookPro16: return "MacBook Pro 16\""
+        case .magicTrackpad: return "Magic Trackpad"
+        }
+    }
+
+    public var fixedDimensionsMM: (width: Double, height: Double)? {
+        switch self {
+        case .auto: return nil
+        case .macBookAir13: return (130.0, 80.5)
+        case .macBookAir15: return (140.0, 88.0)
+        case .macBookPro14: return (134.5, 83.5)
+        case .macBookPro16: return (160.0, 100.0)
+        case .magicTrackpad: return (160.0, 114.9)
+        }
+    }
+
+    public func resolvedDeviceInfo(hardwareFallback: TrackpadDeviceInfo) -> TrackpadDeviceInfo {
+        guard let dims = fixedDimensionsMM else {
+            return hardwareFallback
+        }
+        return TrackpadDeviceInfo(
+            deviceID: hardwareFallback.deviceID,
+            name: displayName,
+            isBuiltIn: self != .magicTrackpad,
+            physicalWidthMM: dims.width,
+            physicalHeightMM: dims.height
+        )
+    }
+}
+
 /// Computes the exact on-screen macOS point size matching the trackpad's real
 /// physical dimensions in millimeters on the target display.
 public enum TrackpadPhysicalSizer {

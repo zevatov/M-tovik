@@ -21,6 +21,7 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
         let activeSwipePoints: [CGPoint]
         let deviceID: UInt64
         let isMouseStripActive: Bool
+        let recordedGesture: (mode: LaunchTriggerMode, corner: ActivationCorner?)?
     }
 
     private let lock = NSLock()
@@ -34,6 +35,7 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
     private var currentSwipePoints: [CGPoint] = []
     private var selectedTrackpadID: UInt64 = 0
     private var physicalClickInCurrentMouseStroke = false
+    private var isRecordingLaunchGesture = false
 
     init(initialLanguage: KeyboardLanguage) {
         let injector = pointerInjector
@@ -49,6 +51,17 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
             coreMLSwipeDecoder: coreML,
             injector: unicodeInjector
         )
+        self.typingSession.onStatisticsRecorded = { charsDelta, wordsDelta in
+            Task { @MainActor in
+                StatisticsManager.shared.record(charactersDelta: charsDelta, wordsDelta: wordsDelta, interactionsDelta: 1)
+            }
+        }
+    }
+
+    func setRecordingLaunchGesture(_ recording: Bool) {
+        lock.lock()
+        isRecordingLaunchGesture = recording
+        lock.unlock()
     }
 
     func preloadSwipeIndices() {
@@ -90,6 +103,12 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
         pointerInjector.releaseLeftButtonIfNeeded()
     }
 
+    func updateTriggerMode(_ mode: LaunchTriggerMode) {
+        lock.lock()
+        cornerFSM.config.triggerMode = mode
+        lock.unlock()
+    }
+
     func updateCorner(_ corner: ActivationCorner) {
         lock.lock()
         cornerFSM.config.corner = corner
@@ -111,6 +130,16 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
     func updateAdaptiveSwipe(_ enabled: Bool) {
         lock.lock()
         splitRouter.config.adaptiveSwipeEnabled = enabled
+        lock.unlock()
+    }
+
+    func updateSwipeSensitivity(_ sensitivity: Double) {
+        let clamped = min(max(sensitivity, 0.2), 1.0)
+        let norm = (clamped - 0.2) / 0.8
+        lock.lock()
+        splitRouter.config.strokeConfig.minDisplacementFromStart = 0.125 - norm * (0.125 - 0.045)
+        splitRouter.config.strokeConfig.minCompletedSwipeSpan = 0.135 - norm * (0.135 - 0.060)
+        splitRouter.config.strokeConfig.startKeyExitPadding = 0.024 - norm * (0.024 - 0.004)
         lock.unlock()
     }
 
@@ -166,7 +195,51 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
                 activeTouches: [], language: lang, layer: layer, shiftState: shift,
                 candidates: cands, rawCurrentWord: raw, highlightedKeyID: nil,
                 activeSwipePoints: pts, deviceID: frame.deviceID,
-                isMouseStripActive: roles.values.contains(.mouseStrip) || pointerInjector.isLeftButtonDown
+                isMouseStripActive: roles.values.contains(.mouseStrip) || pointerInjector.isLeftButtonDown,
+                recordedGesture: nil
+            )
+        }
+
+        if isRecordingLaunchGesture {
+            let active = frame.activeTouches
+            var detected: (LaunchTriggerMode, ActivationCorner?)? = nil
+            if active.count >= 4 {
+                detected = (.fourFingerTap, nil)
+            } else if active.count == 1, let t = active.first, t.state.isTouchDown {
+                let nearLeft = t.x <= 0.38
+                let nearRight = t.x >= 0.62
+                let nearBottom = t.y <= 0.38
+                let nearTop = t.y >= 0.62
+                if (nearLeft || nearRight) && (nearBottom || nearTop) {
+                    let corner: ActivationCorner
+                    switch (nearRight, nearTop) {
+                    case (true, true): corner = .topRight
+                    case (true, false): corner = .bottomRight
+                    case (false, true): corner = .topLeft
+                    case (false, false): corner = .bottomLeft
+                    }
+                    detected = (.cornerArc, corner)
+                }
+            }
+            if detected != nil {
+                isRecordingLaunchGesture = false
+            }
+            let lang = typingSession.language
+            let layer = typingSession.layer
+            let shift = typingSession.shiftState
+            let cands = typingSession.candidates
+            let raw = typingSession.rawCurrentWord
+            let fsm = cornerFSM.state
+            let roles = splitRouter.currentFingerRoles
+            let pts = currentSwipePoints
+            lock.unlock()
+            return ProcessedResult(
+                action: .none, fsmState: fsm, outputs: [], roles: roles,
+                activeTouches: active, language: lang, layer: layer, shiftState: shift,
+                candidates: cands, rawCurrentWord: raw, highlightedKeyID: nil,
+                activeSwipePoints: pts, deviceID: frame.deviceID,
+                isMouseStripActive: false,
+                recordedGesture: detected
             )
         }
         let action = cornerFSM.process(frame: frame)
@@ -284,7 +357,8 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
             highlightedKeyID: highlightedKeyID,
             activeSwipePoints: swipePoints,
             deviceID: frame.deviceID,
-            isMouseStripActive: mouseStripActive
+            isMouseStripActive: mouseStripActive,
+            recordedGesture: nil
         )
     }
 }
@@ -299,6 +373,7 @@ public final class AppCoordinator: ObservableObject {
     @Published public private(set) var lastStatusMessage: String = "Готов (IDLE)"
     @Published public private(set) var lastError: String?
     @Published public private(set) var connectedTrackpads: [TrackpadDeviceInfo] = []
+    @Published public private(set) var isRecordingLaunchGesture: Bool = false
 
     public let hudState = HUDState()
     public let actuatorEngine = MTActuatorEngine()
@@ -319,6 +394,16 @@ public final class AppCoordinator: ObservableObject {
         self.hudState.keyboardLanguage = preferred
         self.hudController.onCloseHUDRequested = { [weak self] in
             self?.closeHUDOnly()
+        }
+        self.hudController.onCustomSizeCommitted = { [weak self] size in
+            self?.preferences.customHUDWidth = Double(size.width)
+            self?.preferences.customHUDHeight = Double(size.height)
+        }
+        if preferences.customHUDWidth >= 340, preferences.customHUDHeight >= 220 {
+            self.hudController.customSizeOverride = CGSize(
+                width: preferences.customHUDWidth,
+                height: preferences.customHUDHeight
+            )
         }
         bindPreferences()
         bindSafetyHooks()
@@ -406,7 +491,34 @@ public final class AppCoordinator: ObservableObject {
         actuatorEngine.testActuation(id: id)
     }
 
+    public func beginLaunchGestureRecording() {
+        isRecordingLaunchGesture = true
+        pipeline.setRecordingLaunchGesture(true)
+    }
+
+    public func cancelLaunchGestureRecording() {
+        isRecordingLaunchGesture = false
+        pipeline.setRecordingLaunchGesture(false)
+    }
+
+    public func resetHUDToPhysicalSize() {
+        preferences.resetCustomHUDSize()
+        hudController.customSizeOverride = nil
+        if let info = resolvedInitialTrackpad() {
+            hudState.activeTrackpad = info
+        }
+        hudController.refreshPhysicalSize()
+    }
+
     private func bindPreferences() {
+        preferences.$launchTriggerMode
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] mode in
+                self?.pipeline.updateTriggerMode(mode)
+                self?.hudState.launchTriggerMode = mode
+            }
+            .store(in: &cancellables)
+
         preferences.$activationCorner
             .receive(on: DispatchQueue.main)
             .sink { [weak self] corner in
@@ -460,11 +572,39 @@ public final class AppCoordinator: ObservableObject {
             }
             .store(in: &cancellables)
 
+        preferences.$swipeSensitivity
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] sensitivity in
+                self?.pipeline.updateSwipeSensitivity(sensitivity)
+            }
+            .store(in: &cancellables)
+
         preferences.$forceTouchShiftEnabled
             .receive(on: DispatchQueue.main)
             .sink { [weak self] enabled in
                 self?.pipeline.updateForceTouchShift(enabled)
                 self?.hudState.forceTouchShiftEnabled = enabled
+            }
+            .store(in: &cancellables)
+
+        preferences.$showKeyLabels
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] show in
+                self?.hudState.showKeyLabels = show
+            }
+            .store(in: &cancellables)
+
+        preferences.$trackpadModelPreset
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.preferences.resetCustomHUDSize()
+                self.hudController.customSizeOverride = nil
+                if let info = self.resolvedInitialTrackpad() {
+                    self.hudState.activeTrackpad = info
+                    self.hudController.refreshPhysicalSize()
+                }
             }
             .store(in: &cancellables)
 
@@ -482,14 +622,19 @@ public final class AppCoordinator: ObservableObject {
     }
 
     private func syncPreferencesToPipeline() {
+        pipeline.updateTriggerMode(preferences.launchTriggerMode)
         pipeline.updateCorner(preferences.activationCorner)
         pipeline.updateSplitProfile(preferences.splitZoneProfile)
         pipeline.updateSplitY(preferences.splitY)
         pipeline.updateAdaptiveSwipe(preferences.experimentalSwipeEnabled)
+        pipeline.updateSwipeSensitivity(preferences.swipeSensitivity)
         pipeline.updateForceTouchShift(preferences.forceTouchShiftEnabled)
         pipeline.updateSelectedTrackpadID(preferences.selectedTrackpadID)
+
+        hudState.launchTriggerMode = preferences.launchTriggerMode
         hudState.experimentalSwipeEnabled = preferences.experimentalSwipeEnabled
         hudState.forceTouchShiftEnabled = preferences.forceTouchShiftEnabled
+        hudState.showKeyLabels = preferences.showKeyLabels
 
         let pocket = pipeline.pocketSize
         hudState.activationCorner = preferences.activationCorner
@@ -549,15 +694,28 @@ public final class AppCoordinator: ObservableObject {
 
     private func resolvedInitialTrackpad() -> TrackpadDeviceInfo? {
         let selected = preferences.selectedTrackpadID
-        if selected != 0, let match = connectedTrackpads.first(where: { $0.deviceID == selected }) {
-            return match
-        }
-        return connectedTrackpads.first(where: { $0.isBuiltIn }) ?? connectedTrackpads.first
+        let hardware: TrackpadDeviceInfo = {
+            if selected != 0, let match = connectedTrackpads.first(where: { $0.deviceID == selected }) {
+                return match
+            }
+            return connectedTrackpads.first(where: { $0.isBuiltIn }) ?? connectedTrackpads.first ?? .defaultBuiltIn
+        }()
+        return preferences.trackpadModelPreset.resolvedDeviceInfo(hardwareFallback: hardware)
     }
 
     private func applyPipelineResult(_ result: TouchPipelineProcessor.ProcessedResult) {
+        if let recorded = result.recordedGesture {
+            isRecordingLaunchGesture = false
+            preferences.launchTriggerMode = recorded.mode
+            if let corner = recorded.corner {
+                preferences.activationCorner = corner
+            }
+            actuatorEngine.trigger(.modeEntered)
+        }
+
         if result.deviceID != 0,
            preferences.selectedTrackpadID == 0,
+           preferences.trackpadModelPreset == .auto,
            hudState.activeTrackpad.deviceID != result.deviceID,
            let matched = connectedTrackpads.first(where: { $0.deviceID == result.deviceID }) {
             hudState.activeTrackpad = matched

@@ -12,9 +12,9 @@ public struct OnboardingView: View {
             VStack(spacing: 8) {
                 ZStack {
                     Circle()
-                        .fill(LinearGradient.brandRed)
+                        .fill(LinearGradient.brandOrange)
                         .frame(width: 50, height: 50)
-                        .shadow(color: Color.brandAccent.opacity(0.35), radius: 8, x: 0, y: 4)
+                        .shadow(color: Color.brandOrange.opacity(0.35), radius: 8, x: 0, y: 4)
 
                     Image(systemName: "hand.draw")
                         .font(.system(size: 22, weight: .bold))

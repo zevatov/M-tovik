@@ -105,9 +105,9 @@ public struct KeyboardCanvasView: View {
                 if hudState.splitZoneProfile.usesTopStrip {
                     ZStack {
                         Rectangle()
-                            .fill(Color.brandAccent.opacity(0.08))
+                            .fill(Color.accentColor.opacity(0.14))
                         Rectangle()
-                            .fill(Color.brandAccent.opacity(0.32))
+                            .fill(Color.accentColor.opacity(0.45))
                             .frame(height: 1)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
@@ -119,13 +119,15 @@ public struct KeyboardCanvasView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            cornerPocketOverlay(in: size)
+            if hudState.launchTriggerMode == .cornerArc {
+                cornerPocketOverlay(in: size)
+            }
 
             ForEach(hudState.recentTaps) { tap in
                 let px = tap.x * size.width
                 let py = (1.0 - tap.y) * size.height
                 Circle()
-                    .stroke(Color.brandAccent.opacity(0.65), lineWidth: 1.5)
+                    .stroke(Color.accentColor.opacity(0.70), lineWidth: 1.5)
                     .frame(width: 22, height: 22)
                     .position(x: px, y: py)
             }
@@ -168,16 +170,16 @@ public struct KeyboardCanvasView: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         isHighlighted
-                            ? Color.brandAccent.opacity(0.36)
-                            : (isAutoWinner ? Color.brandAccent.opacity(0.16) : Color.white.opacity(0.05))
+                            ? Color.accentColor.opacity(0.38)
+                            : (isAutoWinner ? Color.accentColor.opacity(0.18) : Color.white.opacity(0.05))
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(isAutoWinner ? Color.brandAccent.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                            .stroke(isAutoWinner ? Color.accentColor.opacity(0.60) : Color.white.opacity(0.08), lineWidth: 1)
                     )
 
                 Text(candidate?.text ?? "")
-                    .font(.system(size: 14, weight: isAutoWinner ? .semibold : .medium))
+                    .font(.system(size: max(10, min(15, rect.height * 0.42)), weight: isAutoWinner ? .semibold : .medium))
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
@@ -194,7 +196,7 @@ public struct KeyboardCanvasView: View {
             let isShiftActive = (key.action == .shift && hudState.shiftState.isShifted)
             let label = key.displayLabel(shifted: hudState.shiftState.isShifted)
             let bgColor: Color = {
-                if isHighlighted { return Color.brandAccent.opacity(0.55) }
+                if isHighlighted { return Color.accentColor.opacity(0.58) }
                 if isShiftActive { return Color.brandGreen.opacity(0.35) }
                 return isSpecial ? Color.white.opacity(0.10) : Color.white.opacity(0.15)
             }()
@@ -205,15 +207,20 @@ public struct KeyboardCanvasView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(
-                                isHighlighted ? Color.brandAccent : Color.white.opacity(0.10),
+                                isHighlighted ? Color.accentColor : Color.white.opacity(0.10),
                                 lineWidth: isHighlighted ? 1.5 : 0.8
                             )
                     )
 
-                Text(label)
-                    .font(.system(size: key.action == .space ? 13 : 16, weight: isSpecial ? .semibold : .medium))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+                if hudState.showKeyLabels {
+                    let fontSize = key.action == .space
+                        ? max(9, min(14, rect.height * 0.34))
+                        : max(10, min(18, rect.height * 0.42))
+                    Text(label)
+                        .font(.system(size: fontSize, weight: isSpecial ? .semibold : .medium))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                }
             }
             .frame(width: rect.width, height: rect.height)
         }
@@ -233,10 +240,12 @@ public struct KeyboardCanvasView: View {
             progress = 0
         }
 
-        let xCenter = size.width - pocketW / 2.0
-        let yCenter = hudState.activationCorner == .topRight
-            ? pocketH / 2.0
-            : size.height - pocketH / 2.0
+        let xCenter = hudState.activationCorner.isRightEdge
+            ? (size.width - pocketW / 2.0)
+            : (pocketW / 2.0)
+        let yCenter = hudState.activationCorner.isTopEdge
+            ? (pocketH / 2.0)
+            : (size.height - pocketH / 2.0)
 
         return ZStack {
             if isArmed {
@@ -275,7 +284,7 @@ public struct KeyboardCanvasView: View {
                 }
             }
             .stroke(
-                LinearGradient.brandRed.opacity(0.38),
+                Color.accentColor.opacity(0.38),
                 style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
             )
             .blur(radius: 3)
@@ -288,7 +297,7 @@ public struct KeyboardCanvasView: View {
                 }
             }
             .stroke(
-                LinearGradient.brandRed,
+                Color.accentColor,
                 style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
             )
         }

@@ -3,15 +3,51 @@ import CoreGraphics
 
 /// Trackpad corner used for the zero-keyboard clockwise/counter-clockwise toggle gesture.
 public enum ActivationCorner: String, CaseIterable, Sendable, Codable, Identifiable {
-    case topRight
     case bottomRight
+    case topRight
+    case bottomLeft
+    case topLeft
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .topRight: return "Верхний правый"
         case .bottomRight: return "Нижний правый"
+        case .topRight: return "Верхний правый"
+        case .bottomLeft: return "Нижний левый"
+        case .topLeft: return "Верхний левый"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .bottomRight: return "Прав. низ"
+        case .topRight: return "Прав. верх"
+        case .bottomLeft: return "Лев. низ"
+        case .topLeft: return "Лев. верх"
+        }
+    }
+
+    public var isRightEdge: Bool {
+        self == .bottomRight || self == .topRight
+    }
+
+    public var isTopEdge: Bool {
+        self == .topRight || self == .topLeft
+    }
+}
+
+/// How the user prefers to toggle KEYBOARD <-> IDLE without touching the physical keyboard.
+public enum LaunchTriggerMode: String, CaseIterable, Sendable, Codable, Identifiable {
+    case cornerArc = "corner_arc"
+    case fourFingerTap = "four_finger_tap"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .cornerArc: return "Дуга в углу трекпада"
+        case .fourFingerTap: return "Касание 4 пальцами"
         }
     }
 }
@@ -39,6 +75,7 @@ public enum CornerFSMAction: Equatable, Sendable {
 }
 
 public struct CornerActivationConfig: Sendable, Equatable {
+    public var triggerMode: LaunchTriggerMode
     public var corner: ActivationCorner
     /// Normalized width of the starting corner pocket [0..1].
     public var pocketWidth: Double
@@ -65,6 +102,7 @@ public struct CornerActivationConfig: Sendable, Equatable {
     public var cooldownSeconds: TimeInterval
 
     public init(
+        triggerMode: LaunchTriggerMode = .cornerArc,
         corner: ActivationCorner = .bottomRight,
         pocketWidth: Double = 0.22,
         pocketHeight: Double = 0.28,
@@ -80,6 +118,7 @@ public struct CornerActivationConfig: Sendable, Equatable {
         maxDuration: TimeInterval = 0.65,
         cooldownSeconds: TimeInterval = 0.25
     ) {
+        self.triggerMode = triggerMode
         self.corner = corner
         self.pocketWidth = pocketWidth
         self.pocketHeight = pocketHeight
@@ -97,9 +136,9 @@ public struct CornerActivationConfig: Sendable, Equatable {
     }
 }
 
-/// Pure, deterministic finite-state machine for zero-keyboard corner activation.
-/// - Entry (`IDLE` -> `CORNER_ARMED` -> `KEYBOARD`): clockwise arc starting inside the corner pocket.
-/// - Exit (`KEYBOARD` -> `EXIT_ARMED` -> `IDLE`): counter-clockwise arc starting inside the same corner pocket.
+/// Pure, deterministic finite-state machine for zero-keyboard corner or 4-finger activation.
+/// - Entry (`IDLE` -> `CORNER_ARMED` -> `KEYBOARD`): clockwise arc starting inside the corner pocket (or 4-finger tap).
+/// - Exit (`KEYBOARD` -> `EXIT_ARMED` -> `IDLE`): counter-clockwise arc starting inside the same corner pocket (or 4-finger tap).
 /// - Saves cursor position at arming time so `CGWarpMouseCursorPosition` can roll back micro-drift on entry.
 public final class CornerActivationFSM {
     public var config: CornerActivationConfig
@@ -127,7 +166,14 @@ public final class CornerActivationFSM {
         let savedCursorPoint: CGPoint?
     }
 
+    private struct FourFingerSession {
+        let startTime: TimeInterval
+        var maxTouchesSeen: Int
+        var savedCursorPoint: CGPoint?
+    }
+
     private var activeGesture: ActiveGesture?
+    private var fourFingerSession: FourFingerSession?
     private var lastTransitionTimestamp: TimeInterval = -.infinity
 
     public init(
@@ -140,12 +186,14 @@ public final class CornerActivationFSM {
 
     public func forceResetToIdle() {
         activeGesture = nil
+        fourFingerSession = nil
         consumedTouchID = nil
         state = .idle
     }
 
     public func forceEnterKeyboard() {
         activeGesture = nil
+        fourFingerSession = nil
         consumedTouchID = nil
         state = .keyboard
     }
@@ -162,6 +210,17 @@ public final class CornerActivationFSM {
             }
         }
 
+        if frame.timestamp - lastTransitionTimestamp < config.cooldownSeconds {
+            return .none
+        }
+
+        if config.triggerMode == .fourFingerTap {
+            abortArmedGestureIfNeeded()
+            return processFourFingerTap(activeTouches: activeTouches, timestamp: frame.timestamp)
+        }
+
+        fourFingerSession = nil
+
         // Multi-finger contact immediately aborts any armed corner gesture.
         if activeTouches.count > 1 {
             abortArmedGestureIfNeeded()
@@ -174,10 +233,6 @@ public final class CornerActivationFSM {
         }
 
         if touch.id == consumedTouchID {
-            return .none
-        }
-
-        if frame.timestamp - lastTransitionTimestamp < config.cooldownSeconds {
             return .none
         }
 
@@ -288,6 +343,38 @@ public final class CornerActivationFSM {
         return .none
     }
 
+    private func processFourFingerTap(activeTouches: [TouchPoint], timestamp: TimeInterval) -> CornerFSMAction {
+        if activeTouches.isEmpty {
+            guard let session = fourFingerSession else { return .none }
+            fourFingerSession = nil
+            let elapsed = timestamp - session.startTime
+            guard session.maxTouchesSeen == 4, elapsed >= 0.015, elapsed <= 0.45 else {
+                return .none
+            }
+            lastTransitionTimestamp = timestamp
+            if state.isKeyboardActive {
+                state = .idle
+                return .exitedKeyboard
+            } else {
+                state = .keyboard
+                return .enteredKeyboard(restoreCursorTo: session.savedCursorPoint)
+            }
+        }
+
+        if var session = fourFingerSession {
+            session.maxTouchesSeen = max(session.maxTouchesSeen, activeTouches.count)
+            fourFingerSession = session
+        } else if activeTouches.count >= 3 {
+            let isEntering = !state.isKeyboardActive
+            fourFingerSession = FourFingerSession(
+                startTime: timestamp,
+                maxTouchesSeen: activeTouches.count,
+                savedCursorPoint: isEntering ? cursorPositionProvider() : nil
+            )
+        }
+        return .none
+    }
+
     private func abortArmedGestureIfNeeded() {
         guard let gesture = activeGesture else { return }
         activeGesture = nil
@@ -295,28 +382,28 @@ public final class CornerActivationFSM {
     }
 
     public func isInCornerPocket(x: Double, y: Double) -> Bool {
-        switch config.corner {
-        case .topRight:
-            return x >= (1.0 - config.pocketWidth) && y >= (1.0 - config.pocketHeight)
-        case .bottomRight:
-            return x >= (1.0 - config.pocketWidth) && y <= config.pocketHeight
-        }
+        let inX = config.corner.isRightEdge
+            ? (x >= 1.0 - config.pocketWidth)
+            : (x <= config.pocketWidth)
+        let inY = config.corner.isTopEdge
+            ? (y >= 1.0 - config.pocketHeight)
+            : (y <= config.pocketHeight)
+        return inX && inY
     }
 
     private func isInCornerZone(x: Double, y: Double) -> Bool {
-        switch config.corner {
-        case .topRight:
-            return x >= (1.0 - config.zoneWidth) && y >= (1.0 - config.zoneHeight)
-        case .bottomRight:
-            return x >= (1.0 - config.zoneWidth) && y <= config.zoneHeight
-        }
+        let inX = config.corner.isRightEdge
+            ? (x >= 1.0 - config.zoneWidth)
+            : (x <= config.zoneWidth)
+        let inY = config.corner.isTopEdge
+            ? (y >= 1.0 - config.zoneHeight)
+            : (y <= config.zoneHeight)
+        return inX && inY
     }
 
     private func angleFromPivot(x: Double, y: Double) -> Double {
-        let pivotX = 1.0 - config.pivotOffsetX
-        let pivotY: Double = (config.corner == .topRight)
-            ? (1.0 - config.pivotOffsetY)
-            : config.pivotOffsetY
+        let pivotX = config.corner.isRightEdge ? (1.0 - config.pivotOffsetX) : config.pivotOffsetX
+        let pivotY = config.corner.isTopEdge ? (1.0 - config.pivotOffsetY) : config.pivotOffsetY
         return atan2(y - pivotY, x - pivotX)
     }
 

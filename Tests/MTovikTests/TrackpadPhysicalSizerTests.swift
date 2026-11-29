@@ -75,4 +75,15 @@ final class TrackpadPhysicalSizerTests: XCTestCase {
         )
         XCTAssertEqual(injector.text, "aA")
     }
+
+    func testTrackpadModelPresetsProduceDistinctPhysicalSizes() {
+        let fallback = TrackpadDeviceInfo.defaultBuiltIn
+        let air13 = TrackpadModelPreset.macBookAir13.resolvedDeviceInfo(hardwareFallback: fallback)
+        let pro14 = TrackpadModelPreset.macBookPro14.resolvedDeviceInfo(hardwareFallback: fallback)
+        let pro16 = TrackpadModelPreset.macBookPro16.resolvedDeviceInfo(hardwareFallback: fallback)
+
+        XCTAssertLessThan(air13.physicalWidthMM, pro14.physicalWidthMM)
+        XCTAssertLessThan(pro14.physicalWidthMM, pro16.physicalWidthMM)
+        XCTAssertEqual(TrackpadModelPreset.auto.resolvedDeviceInfo(hardwareFallback: fallback), fallback)
+    }
 }

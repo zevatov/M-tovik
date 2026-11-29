@@ -11,13 +11,12 @@ final class CornerActivationFSMTests: XCTestCase {
         stepDt: TimeInterval = 0.02,
         steps: Int = 12
     ) -> [TouchFrame] {
-        let pivotX = 0.84
-        let pivotY = corner == .topRight ? 0.78 : 0.22
+        let pivotX = corner.isRightEdge ? 0.84 : 0.16
+        let pivotY = corner.isTopEdge ? 0.78 : 0.22
         let rx = 0.13
         let ry = 0.17
 
-        // TopRight clockwise: 80 deg -> 10 deg; counter-clockwise: 10 deg -> 80 deg
-        // BottomRight clockwise: -10 deg -> -80 deg; counter-clockwise: -80 deg -> -10 deg
+        // Clockwise sweeps decrease angle around the inner pivot; counter-clockwise increases it.
         let startDeg: Double
         let endDeg: Double
         switch (corner, clockwise) {
@@ -29,6 +28,14 @@ final class CornerActivationFSMTests: XCTestCase {
             startDeg = -8; endDeg = -82
         case (.bottomRight, false):
             startDeg = -82; endDeg = -8
+        case (.bottomLeft, true):
+            startDeg = -98; endDeg = -172
+        case (.bottomLeft, false):
+            startDeg = -172; endDeg = -98
+        case (.topLeft, true):
+            startDeg = 172; endDeg = 98
+        case (.topLeft, false):
+            startDeg = 98; endDeg = 172
         }
 
         var frames: [TouchFrame] = []
@@ -191,5 +198,38 @@ final class CornerActivationFSMTests: XCTestCase {
             XCTAssertEqual(fsm.process(frame: frame), .none)
         }
         XCTAssertEqual(fsm.state, .idle)
+    }
+
+    func testLeftCornersAndFourFingerTapToggle() {
+        for corner in [ActivationCorner.bottomLeft, ActivationCorner.topLeft] {
+            let fsm = CornerActivationFSM(
+                config: CornerActivationConfig(triggerMode: .cornerArc, corner: corner),
+                cursorPositionProvider: { .zero }
+            )
+            var entered = false
+            for frame in makeArcFrames(corner: corner, clockwise: true, touchID: 11, startTime: 50.0) {
+                if case .enteredKeyboard = fsm.process(frame: frame) { entered = true }
+            }
+            XCTAssertTrue(entered, "Expected entry for \(corner)")
+            _ = fsm.process(frame: TouchFrame(deviceID: 1, frameNumber: 90, timestamp: 50.4, touches: []))
+
+            var exited = false
+            for frame in makeArcFrames(corner: corner, clockwise: false, touchID: 12, startTime: 51.0) {
+                if case .exitedKeyboard = fsm.process(frame: frame) { exited = true }
+            }
+            XCTAssertTrue(exited, "Expected exit for \(corner)")
+        }
+
+        let fourFsm = CornerActivationFSM(
+            config: CornerActivationConfig(triggerMode: .fourFingerTap),
+            cursorPositionProvider: { CGPoint(x: 100, y: 200) }
+        )
+        let touches = (1...4).map { idx in
+            TouchPoint(id: Int32(idx), x: 0.2 * Double(idx), y: 0.5, state: .makeTouch, timestamp: 60.0)
+        }
+        XCTAssertEqual(fourFsm.process(frame: TouchFrame(deviceID: 1, frameNumber: 1, timestamp: 60.0, touches: touches)), .none)
+        let entryAction = fourFsm.process(frame: TouchFrame(deviceID: 1, frameNumber: 2, timestamp: 60.08, touches: []))
+        XCTAssertEqual(entryAction, .enteredKeyboard(restoreCursorTo: CGPoint(x: 100, y: 200)))
+        XCTAssertTrue(fourFsm.state.isKeyboardActive)
     }
 }

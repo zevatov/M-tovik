@@ -1,10 +1,12 @@
 import SwiftUI
 import AppKit
 
-/// Compact menu-bar popover matching ReTypeR / SingAR layout and aesthetics.
+/// Compact menu-bar popover styled in SingAR / ReTypeR layout with emerald green
+/// ambient accents, orange app icon, and native macOS system accent controls.
 public struct MenuBarView: View {
     @ObservedObject private var coordinator = AppCoordinator.shared
     @ObservedObject private var permissions = PermissionsManager.shared
+    @ObservedObject private var prefs = AppPreferences.shared
 
     public init() {}
 
@@ -12,7 +14,7 @@ public struct MenuBarView: View {
         if !permissions.isAccessibilityGranted {
             return Color.brandAmber
         }
-        return coordinator.isKeyboardModeActive ? Color.brandGreen : Color.brandGreen.opacity(0.85)
+        return coordinator.isKeyboardModeActive ? Color.brandGreen : Color.brandGreen.opacity(0.75)
     }
 
     private var statusSubtitle: String {
@@ -22,18 +24,44 @@ public struct MenuBarView: View {
         return coordinator.isKeyboardModeActive ? "KEYBOARD активен" : "Работает (IDLE)"
     }
 
+    private var launchGestureLabel: String {
+        if coordinator.isRecordingLaunchGesture {
+            return "Коснитесь угла / 4 пальца…"
+        }
+        switch prefs.launchTriggerMode {
+        case .fourFingerTap:
+            return "4 пальца"
+        case .cornerArc:
+            return prefs.activationCorner.shortName
+        }
+    }
+
+    private var mouseAreaPercentBinding: Binding<Double> {
+        Binding(
+            get: { (1.0 - prefs.splitY) * 100.0 },
+            set: { newPct in
+                if !prefs.splitZoneProfile.usesTopStrip {
+                    prefs.splitZoneProfile = .hybrid
+                }
+                let clampedPct = min(max(newPct, 15.0), 42.0)
+                prefs.splitY = 1.0 - (clampedPct / 100.0)
+            }
+        )
+    }
+
     public var body: some View {
-        VStack(spacing: 12) {
-            // Header: Icon + Name + Version + Play/Stop & Power buttons
+        VStack(spacing: 11) {
+            // Header with subtle green ambient card, orange app icon, Play/Stop & Power buttons
             HStack(spacing: 10) {
                 ZStack(alignment: .bottomTrailing) {
                     ZStack {
-                        Circle()
-                            .fill(coordinator.isKeyboardModeActive ? Color.brandGreen.opacity(0.16) : Color.brandAccent.opacity(0.15))
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(LinearGradient.brandOrange)
                             .frame(width: 32, height: 32)
-                        Image(systemName: coordinator.isKeyboardModeActive ? "keyboard.fill" : "hand.draw")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(coordinator.isKeyboardModeActive ? Color.brandGreen : Color.brandAccent)
+                            .shadow(color: Color.brandOrange.opacity(0.32), radius: 4, x: 0, y: 2)
+                        Image(systemName: "hand.draw")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.white)
                     }
 
                     Circle()
@@ -43,14 +71,14 @@ public struct MenuBarView: View {
                             Circle()
                                 .stroke(Color(red: 0.12, green: 0.12, blue: 0.15), lineWidth: 1.5)
                         )
-                        .offset(x: 1, y: 1)
+                        .offset(x: 2, y: 2)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text("M-tovik")
                             .font(.system(size: 14, weight: .bold))
-                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")")
+                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1")")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                     }
@@ -69,7 +97,7 @@ public struct MenuBarView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundColor(coordinator.isKeyboardModeActive ? Color.brandAmber : Color.brandGreen)
                             .frame(width: 26, height: 26)
-                            .background(coordinator.isKeyboardModeActive ? Color.brandAmber.opacity(0.15) : Color.brandGreen.opacity(0.15))
+                            .background(coordinator.isKeyboardModeActive ? Color.brandAmber.opacity(0.15) : Color.brandGreen.opacity(0.16))
                             .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
@@ -90,11 +118,17 @@ public struct MenuBarView: View {
                     .help("Выйти из M-tovik")
                 }
             }
+            .padding(8)
+            .background(LinearGradient.brandGreenAmbient)
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.brandGreen.opacity(0.22), lineWidth: 1)
+            )
 
-            Divider()
-
-            // Compact Status & Language Card
-            VStack(spacing: 8) {
+            // Main quick controls card
+            VStack(spacing: 9) {
+                // Language selector
                 HStack {
                     Label("Язык", systemImage: "globe")
                         .font(.system(size: 12))
@@ -106,20 +140,90 @@ public struct MenuBarView: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
-                        .tint(coordinator.hudState.keyboardLanguage == lang ? Color.brandAccent : .secondary)
+                        .tint(coordinator.hudState.keyboardLanguage == lang ? Color.accentColor : .secondary)
                     }
                 }
 
                 Divider()
 
-                HStack {
-                    Label("Трекпад", systemImage: "rectangle.and.hand.point.up.left")
+                // Launch Gesture configuration
+                HStack(spacing: 6) {
+                    Label("Жест запуска", systemImage: "hand.point.up.left")
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                     Spacer()
-                    Text(coordinator.hudState.activeTrackpad.formattedDimensions)
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        .foregroundColor(.primary.opacity(0.85))
+
+                    Menu {
+                        ForEach(ActivationCorner.allCases) { corner in
+                            Button("Угол: \(corner.displayName)") {
+                                coordinator.cancelLaunchGestureRecording()
+                                prefs.launchTriggerMode = .cornerArc
+                                prefs.activationCorner = corner
+                            }
+                        }
+                        Divider()
+                        Button("Тап 4 пальцами") {
+                            coordinator.cancelLaunchGestureRecording()
+                            prefs.launchTriggerMode = .fourFingerTap
+                        }
+                    } label: {
+                        Text(launchGestureLabel)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+
+                    Button(coordinator.isRecordingLaunchGesture ? "Отмена" : "Задать") {
+                        if coordinator.isRecordingLaunchGesture {
+                            coordinator.cancelLaunchGestureRecording()
+                        } else {
+                            coordinator.beginLaunchGestureRecording()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .tint(coordinator.isRecordingLaunchGesture ? Color.brandAmber : Color.accentColor)
+                }
+
+                Divider()
+
+                // Mouse strip area size slider
+                VStack(spacing: 4) {
+                    HStack {
+                        Label("Область мыши", systemImage: "computermouse")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text(String(format: "%.0f%%", (1.0 - prefs.splitY) * 100.0))
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundColor(Color.accentColor)
+                    }
+                    Slider(value: mouseAreaPercentBinding, in: 15...42, step: 1)
+                        .controlSize(.small)
+                }
+
+                Divider()
+
+                // Gesture typing mode (on/off + strength)
+                VStack(spacing: 5) {
+                    Toggle("Режим жестов (Свайп)", isOn: $prefs.experimentalSwipeEnabled)
+                        .font(.system(size: 12))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                    HStack(spacing: 8) {
+                        Text("Сила")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                        Slider(value: $prefs.swipeSensitivity, in: 0.2...1.0, step: 0.05)
+                            .controlSize(.small)
+                            .disabled(!prefs.experimentalSwipeEnabled)
+                        Text(String(format: "%.0f%%", prefs.swipeSensitivity * 100.0))
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundColor(prefs.experimentalSwipeEnabled ? Color.accentColor : .secondary)
+                            .frame(width: 32, alignment: .trailing)
+                    }
                 }
 
                 if !permissions.isAccessibilityGranted {
@@ -133,7 +237,6 @@ public struct MenuBarView: View {
                             permissions.requestAccessibility()
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(Color.brandAccent)
                         .controlSize(.mini)
                     }
                 }
@@ -141,22 +244,21 @@ public struct MenuBarView: View {
             .padding(10)
             .background(Color.brandCard)
             .cornerRadius(8)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.brandBorder, lineWidth: 1))
 
-            Divider()
-
-            // Footer 50/50 actions matching ReTypeR
+            // Footer 50/50 actions (Reassigned from Reset -> Toggle Keyboard HUD + Settings)
             HStack(spacing: 8) {
                 Button {
-                    coordinator.emergencyResetToIdle(reason: "Кнопка Menu Bar")
+                    coordinator.toggleKeyboardModeManually()
                 } label: {
-                    Label("Сброс (IDLE)", systemImage: "escape")
+                    Label(coordinator.isKeyboardModeActive ? "Скрыть HUD" : "Клавиатура", systemImage: "keyboard")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(coordinator.isKeyboardModeActive ? Color.brandAmber : .primary)
+                        .foregroundColor(coordinator.isKeyboardModeActive ? Color.accentColor : .primary)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
-                .padding(6)
-                .background(coordinator.isKeyboardModeActive ? Color.brandAmber.opacity(0.14) : Color.primary.opacity(0.04))
+                .padding(7)
+                .background(coordinator.isKeyboardModeActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
                 .cornerRadius(6)
 
                 Button {
@@ -170,13 +272,14 @@ public struct MenuBarView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
-                .padding(6)
-                .background(Color.primary.opacity(0.04))
+                .padding(7)
+                .background(Color.primary.opacity(0.05))
                 .cornerRadius(6)
             }
         }
         .padding(14)
-        .frame(width: 290)
+        .frame(width: 300)
+        .background(LinearGradient.brandGreenAmbient.opacity(0.45))
         .onAppear {
             permissions.refreshPermissions()
         }

@@ -346,6 +346,7 @@ public final class TypingSessionController {
         pendingAutoSpace = true
         candidates = decoded
         committedWordSpans.append(winner.text.count + (hadLeadingSpace ? 1 : 0))
+        onStatisticsRecorded?(winner.text.count + (hadLeadingSpace ? 1 : 0), 1)
         recordContextWord(winner.text)
 
         if shiftState == .oneShot {
@@ -372,6 +373,7 @@ public final class TypingSessionController {
 
     public var forceTouchShiftEnabled: Bool = false
     public var forceTouchThreshold: Double = 1.6
+    public var onStatisticsRecorded: ((_ charactersDelta: Int, _ wordsDelta: Int) -> Void)?
 
     @discardableResult
     public func handleTap(
@@ -432,25 +434,31 @@ public final class TypingSessionController {
             }
 
         case .space:
+            let hadTaps = !currentTaps.isEmpty
             commitCurrentWordIfNeeded(insertTrailingSpace: false)
             lastSwipedWord = nil
             lastSwipedHadLeadingSpace = false
             pendingAutoSpace = false
             candidates.removeAll()
             injector.pressSpace()
+            onStatisticsRecorded?(1, hadTaps ? 1 : 0)
 
         case .return:
+            let hadTaps = !currentTaps.isEmpty
             commitCurrentWordIfNeeded(insertTrailingSpace: false)
             lastSwipedWord = nil
             lastSwipedHadLeadingSpace = false
             pendingAutoSpace = false
             candidates.removeAll()
             injector.pressReturn()
+            onStatisticsRecorded?(1, hadTaps ? 1 : 0)
 
         case .character(let rawChar):
             if layer == .letters, key.action.isLetterInput, let ch = rawChar.first {
+                var insertedCount = 1
                 if pendingAutoSpace && currentTaps.isEmpty {
                     injector.pressSpace()
+                    insertedCount += 1
                     pendingAutoSpace = false
                     lastSwipedWord = nil
                     lastSwipedHadLeadingSpace = false
@@ -471,6 +479,7 @@ public final class TypingSessionController {
                 currentTaps.append(sample)
                 let outputChar = isShifted ? rawChar.uppercased() : rawChar
                 injector.insertText(outputChar)
+                onStatisticsRecorded?(insertedCount, 0)
 
                 if shiftState == .oneShot {
                     shiftState = .off
@@ -478,6 +487,7 @@ public final class TypingSessionController {
                 recomputeCandidates()
             } else {
                 // Punctuation or symbol attaches tightly after swiped/tapped word without auto-space.
+                let hadTaps = !currentTaps.isEmpty
                 commitCurrentWordIfNeeded(insertTrailingSpace: false)
                 pendingAutoSpace = false
                 lastSwipedWord = nil
@@ -485,6 +495,7 @@ public final class TypingSessionController {
                 candidates.removeAll()
                 let out = (shiftState.isShifted || (forceTouchShiftEnabled && pressure >= forceTouchThreshold)) ? (key.shiftedLabel ?? rawChar) : rawChar
                 injector.insertText(out)
+                onStatisticsRecorded?(out.count, hadTaps ? 1 : 0)
                 if shiftState == .oneShot {
                     shiftState = .off
                 }

@@ -8,7 +8,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.0.1"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_IDENTITY: "Apple Development"
     DEVELOPMENT_TEAM: "3ZMM724J2P"
@@ -16,6 +16,7 @@ settings:
     ENABLE_DEBUG_DYLIB: "NO"
     ENABLE_PREVIEWS: "NO"
     ENABLE_APP_SANDBOX: "NO"
+    ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
   configs:
     Debug:
       ENABLE_HARDENED_RUNTIME: "NO"
