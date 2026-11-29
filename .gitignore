@@ -1,0 +1,61 @@
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Xcode & XcodeGen (project is generated via project.yml)
+*.xcodeproj
+xcuserdata/
+*.xcworkspace
+!default.xcworkspace
+DerivedData/
+*.hmap
+*.xccheckout
+*.xcscmblueprint
+
+# Swift Package Manager & Python ML venv
+.build/
+Packages/
+Package.pins
+scripts/ml/.venv/
+__pycache__/
+
+# Build & Release Artifacts
+build/
+dist/
+*.dmg
+*.dmg.sha256
+*.app
+*.zip
+*.tar.gz
+*.pkg
+*.dSYM/
+*.upload
+*.log
+
+# Editor & AI Tool Metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.qoder/
+.gemini/
+.agents/
+
+# Secrets & Environment
+.env
+.env.*
+*.pem
+*.p12
+*.key
+*.keystore
+*.cer
+*.crt
+
+# Local Archives
+archive/
+dist/archive/

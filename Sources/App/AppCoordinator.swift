@@ -1,0 +1,666 @@
+import Foundation
+import AppKit
+import Combine
+import CoreGraphics
+
+/// Thread-safe, non-isolated touch pipeline owner so `MultitouchBridge`'s
+/// high-priority serial queue never blocks on `@MainActor`.
+private final class TouchPipelineProcessor: @unchecked Sendable {
+    struct ProcessedResult {
+        let action: CornerFSMAction
+        let fsmState: CornerFSMState
+        let outputs: [SplitZoneOutput]
+        let roles: [Int32: FingerRole]
+        let activeTouches: [TouchPoint]
+        let language: KeyboardLanguage
+        let layer: KeyboardLayer
+        let shiftState: ShiftState
+        let candidates: [WordCandidate]
+        let rawCurrentWord: String
+        let highlightedKeyID: String?
+        let activeSwipePoints: [CGPoint]
+        let deviceID: UInt64
+        let isMouseStripActive: Bool
+    }
+
+    private let lock = NSLock()
+    private let pointerInjector = SyntheticPointerInjector()
+    private let unicodeInjector = UnicodeInjector()
+    private let cornerFSM: CornerActivationFSM
+    private let splitRouter = SplitZoneRouter()
+    private let swipeDecoder = DtwSwipeDecoder(scorer: LanguageScorer.shared)
+    private let coreMLSwipeDecoder: CoreMLSwipeDecoder
+    private let typingSession: TypingSessionController
+    private var currentSwipePoints: [CGPoint] = []
+    private var selectedTrackpadID: UInt64 = 0
+    private var physicalClickInCurrentMouseStroke = false
+
+    init(initialLanguage: KeyboardLanguage) {
+        let injector = pointerInjector
+        let coreML = CoreMLSwipeDecoder(scorer: LanguageScorer.shared, dtwFallback: swipeDecoder)
+        self.coreMLSwipeDecoder = coreML
+        self.cornerFSM = CornerActivationFSM(cursorPositionProvider: {
+            injector.currentCursorLocation()
+        })
+        self.typingSession = TypingSessionController(
+            initialLanguage: initialLanguage,
+            decoder: BayesianTapDecoder(scorer: LanguageScorer.shared),
+            swipeDecoder: swipeDecoder,
+            coreMLSwipeDecoder: coreML,
+            injector: unicodeInjector
+        )
+    }
+
+    func preloadSwipeIndices() {
+        coreMLSwipeDecoder.preload(languages: [.en, .ru])
+    }
+
+    var pocketSize: (width: Double, height: Double) {
+        lock.lock()
+        let size = (cornerFSM.config.pocketWidth, cornerFSM.config.pocketHeight)
+        lock.unlock()
+        return size
+    }
+
+    func syncCursorFromSystem() {
+        pointerInjector.syncCursorFromSystem()
+    }
+
+    func warpCursor(to point: CGPoint) {
+        pointerInjector.warpCursor(to: point)
+    }
+
+    func setLeftButtonDown(_ down: Bool) {
+        if down {
+            lock.lock()
+            physicalClickInCurrentMouseStroke = true
+            lock.unlock()
+        }
+        pointerInjector.setLeftButtonDown(down)
+    }
+
+    func rightClick() {
+        pointerInjector.rightClick()
+    }
+
+    func releaseMouseButtonsIfNeeded() {
+        lock.lock()
+        physicalClickInCurrentMouseStroke = false
+        lock.unlock()
+        pointerInjector.releaseLeftButtonIfNeeded()
+    }
+
+    func updateCorner(_ corner: ActivationCorner) {
+        lock.lock()
+        cornerFSM.config.corner = corner
+        lock.unlock()
+    }
+
+    func updateSplitProfile(_ profile: SplitZoneProfile) {
+        lock.lock()
+        splitRouter.config.profile = profile
+        lock.unlock()
+    }
+
+    func updateSplitY(_ splitY: Double) {
+        lock.lock()
+        splitRouter.config.splitY = splitY
+        lock.unlock()
+    }
+
+    func updateAdaptiveSwipe(_ enabled: Bool) {
+        lock.lock()
+        splitRouter.config.adaptiveSwipeEnabled = enabled
+        lock.unlock()
+    }
+
+    func updateForceTouchShift(_ enabled: Bool) {
+        lock.lock()
+        typingSession.forceTouchShiftEnabled = enabled
+        lock.unlock()
+    }
+
+    func updateSelectedTrackpadID(_ id: UInt64) {
+        lock.lock()
+        selectedTrackpadID = id
+        lock.unlock()
+    }
+
+    func setLanguage(_ language: KeyboardLanguage) {
+        lock.lock()
+        typingSession.setLanguage(language)
+        lock.unlock()
+    }
+
+    func forceResetToIdle() {
+        lock.lock()
+        cornerFSM.forceResetToIdle()
+        splitRouter.reset()
+        typingSession.resetWordBuffer()
+        currentSwipePoints.removeAll()
+        lock.unlock()
+    }
+
+    func ensureKeyboardStateEntered() {
+        lock.lock()
+        if !cornerFSM.state.isKeyboardActive {
+            cornerFSM.forceEnterKeyboard()
+        }
+        lock.unlock()
+    }
+
+    func process(frame: TouchFrame) -> ProcessedResult {
+        lock.lock()
+        if selectedTrackpadID != 0 && frame.deviceID != selectedTrackpadID {
+            let lang = typingSession.language
+            let layer = typingSession.layer
+            let shift = typingSession.shiftState
+            let cands = typingSession.candidates
+            let raw = typingSession.rawCurrentWord
+            let fsm = cornerFSM.state
+            let roles = splitRouter.currentFingerRoles
+            let pts = currentSwipePoints
+            lock.unlock()
+            return ProcessedResult(
+                action: .none, fsmState: fsm, outputs: [], roles: roles,
+                activeTouches: [], language: lang, layer: layer, shiftState: shift,
+                candidates: cands, rawCurrentWord: raw, highlightedKeyID: nil,
+                activeSwipePoints: pts, deviceID: frame.deviceID,
+                isMouseStripActive: roles.values.contains(.mouseStrip) || pointerInjector.isLeftButtonDown
+            )
+        }
+        let action = cornerFSM.process(frame: frame)
+        let currentFSMState = cornerFSM.state
+        let consumedID = cornerFSM.consumedTouchID
+        let activeSplitY = splitRouter.config.profile.usesTopStrip ? splitRouter.config.splitY : 1.0
+
+        let justEntered: Bool
+        if case .enteredKeyboard = action {
+            justEntered = true
+        } else {
+            justEntered = false
+        }
+
+        var outputs: [SplitZoneOutput] = []
+        if currentFSMState.isKeyboardActive && !justEntered {
+            outputs = splitRouter.process(
+                frame: frame,
+                ignoredTouchID: consumedID,
+                keyboardAnchorResolver: { [typingSession] x, y in
+                    typingSession.anchorInfo(trackpadX: x, trackpadY: y, splitY: activeSplitY)
+                }
+            )
+        } else if !currentFSMState.isKeyboardActive {
+            splitRouter.reset()
+            typingSession.resetWordBuffer()
+            currentSwipePoints.removeAll()
+        }
+        let roles = splitRouter.currentFingerRoles
+
+        // Handle keyboard tap & swipe decoding + direct Unicode injection while still serialized.
+        for output in outputs {
+            switch output {
+            case .keyboardTap(let x, let y, let pressure):
+                currentSwipePoints.removeAll()
+                typingSession.handleTap(
+                    trackpadX: x,
+                    trackpadY: y,
+                    splitY: activeSplitY,
+                    timestamp: frame.timestamp,
+                    pressure: pressure
+                )
+            case .keyboardSwipeUpdated(let points):
+                currentSwipePoints = points
+            case .keyboardSwipeCompleted(let samples):
+                currentSwipePoints.removeAll()
+                typingSession.handleSwipeCompleted(samples: samples, splitY: activeSplitY)
+            case .keyboardSpaceSwipeLanguageToggle:
+                currentSwipePoints.removeAll()
+                typingSession.handleSpaceSwipeLanguageToggle()
+            case .keyboardBackspaceSwipeDeleteWord:
+                currentSwipePoints.removeAll()
+                typingSession.handleBackspaceSwipeDeleteWord()
+            case .movePointer, .leftClick, .rightClick, .scroll:
+                break
+            }
+        }
+
+        let highlightedKeyID: String? = {
+            guard currentFSMState.isKeyboardActive else { return nil }
+            guard let kbTouch = frame.activeTouches.first(where: { roles[$0.id] == .keyboard }) else {
+                return nil
+            }
+            let uv = KeyboardLayout.toKeyboardSpace(
+                trackpadX: kbTouch.x,
+                trackpadY: kbTouch.y,
+                splitY: activeSplitY
+            )
+            return typingSession.currentLayout.hitTest(u: Double(uv.x), v: Double(uv.y))?.id
+        }()
+
+        let language = typingSession.language
+        let layer = typingSession.layer
+        let shiftState = typingSession.shiftState
+        let candidates = typingSession.candidates
+        let rawWord = typingSession.rawCurrentWord
+        let swipePoints = currentSwipePoints
+        let hasMouseStripFinger = roles.values.contains(.mouseStrip)
+        let suppressTapClick = physicalClickInCurrentMouseStroke
+        if !hasMouseStripFinger {
+            physicalClickInCurrentMouseStroke = false
+        }
+        let mouseStripActive = hasMouseStripFinger || pointerInjector.isLeftButtonDown
+        lock.unlock()
+
+        for output in outputs {
+            switch output {
+            case .movePointer(let dx, let dy):
+                pointerInjector.movePointer(dx: dx, dy: dy)
+            case .leftClick:
+                if !suppressTapClick {
+                    pointerInjector.leftClick()
+                }
+            case .rightClick:
+                pointerInjector.rightClick()
+            case .scroll(let dx, let dy):
+                pointerInjector.scroll(dx: dx, dy: dy)
+            case .keyboardTap, .keyboardSwipeUpdated, .keyboardSwipeCompleted,
+                 .keyboardSpaceSwipeLanguageToggle, .keyboardBackspaceSwipeDeleteWord:
+                break
+            }
+        }
+
+        return ProcessedResult(
+            action: action,
+            fsmState: currentFSMState,
+            outputs: outputs,
+            roles: roles,
+            activeTouches: frame.activeTouches,
+            language: language,
+            layer: layer,
+            shiftState: shiftState,
+            candidates: candidates,
+            rawCurrentWord: rawWord,
+            highlightedKeyID: highlightedKeyID,
+            activeSwipePoints: swipePoints,
+            deviceID: frame.deviceID,
+            isMouseStripActive: mouseStripActive
+        )
+    }
+}
+
+/// Coordinates the multitouch pipeline, mode FSM, event suppression,
+/// split-zone pointer/scroll injection, tap-to-type decoding, haptics, and Glass HUD.
+@MainActor
+public final class AppCoordinator: ObservableObject {
+    public static let shared = AppCoordinator()
+
+    @Published public private(set) var isKeyboardModeActive: Bool = false
+    @Published public private(set) var lastStatusMessage: String = "Готов (IDLE)"
+    @Published public private(set) var lastError: String?
+    @Published public private(set) var connectedTrackpads: [TrackpadDeviceInfo] = []
+
+    public let hudState = HUDState()
+    public let actuatorEngine = MTActuatorEngine()
+    public let permissionsManager = PermissionsManager.shared
+    public let preferences = AppPreferences.shared
+
+    private let bridge = MultitouchBridge()
+    private let eventTap = GuardedEventTap()
+    private let pipeline: TouchPipelineProcessor
+    private let hudController: HUDPanelController
+    private var cancellables = Set<AnyCancellable>()
+    private var isStarted = false
+
+    private init() {
+        let preferred = SystemLayoutDetector.detectPreferredLanguages().first ?? .en
+        self.pipeline = TouchPipelineProcessor(initialLanguage: preferred)
+        self.hudController = HUDPanelController(hudState: hudState)
+        self.hudState.keyboardLanguage = preferred
+        self.hudController.onCloseHUDRequested = { [weak self] in
+            self?.closeHUDOnly()
+        }
+        bindPreferences()
+        bindSafetyHooks()
+    }
+
+    public func start() {
+        guard !isStarted else { return }
+        isStarted = true
+
+        permissionsManager.refreshPermissions()
+        syncPreferencesToPipeline()
+
+        // Warm up the 104k EN/RU dictionaries and DTW swipe templates off the main thread.
+        let pipelineForPreload = pipeline
+        DispatchQueue.global(qos: .utility).async {
+            if let bundleStore = LanguageScorer.shared.frequencyStore as? BundleFrequencyStore {
+                bundleStore.preload(languages: ["en", "ru"])
+            }
+            pipelineForPreload.preloadSwipeIndices()
+        }
+
+        let pipelineRef = pipeline
+        let tapRef = eventTap
+        bridge.onFrame = { [weak self] frame in
+            let result = pipelineRef.process(frame: frame)
+            tapRef.isMouseStripActive = result.isMouseStripActive
+            DispatchQueue.main.async { [weak self] in
+                self?.applyPipelineResult(result)
+            }
+        }
+
+        do {
+            try bridge.start()
+            connectedTrackpads = bridge.connectedDevices
+            if let initial = resolvedInitialTrackpad() {
+                hudState.activeTrackpad = initial
+                hudController.refreshPhysicalSize()
+            }
+            lastStatusMessage = "Трекпад подключён (IDLE)"
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+            lastStatusMessage = "Ошибка трекпада"
+            NSLog("[AppCoordinator] MultitouchBridge start failed: %@", error.localizedDescription)
+        }
+
+        updateHUDVisibility()
+    }
+
+    public func shutdown() {
+        exitKeyboardMode(reason: "Завершение работы")
+        eventTap.stop()
+        bridge.stop()
+        actuatorEngine.closeActuator()
+        isStarted = false
+    }
+
+    public func toggleKeyboardModeManually() {
+        if isKeyboardModeActive {
+            exitKeyboardMode(reason: "Отключено вручную из меню")
+        } else {
+            enterKeyboardMode(restoreCursorTo: nil, reason: "Включено вручную из меню")
+        }
+    }
+
+    public func emergencyResetToIdle(reason: String = "Аварийный сброс") {
+        exitKeyboardMode(reason: reason)
+    }
+
+    public func closeHUDOnly() {
+        if preferences.showDebugHUDAlways {
+            preferences.showDebugHUDAlways = false
+        }
+        exitKeyboardMode(reason: "Закрыто через HUD")
+    }
+
+    public func setKeyboardLanguage(_ language: KeyboardLanguage) {
+        pipeline.setLanguage(language)
+        hudState.keyboardLanguage = language
+        hudState.candidates = []
+        hudState.rawCurrentWord = ""
+    }
+
+    public func testHapticActuation(id: Int32) -> Bool {
+        actuatorEngine.testActuation(id: id)
+    }
+
+    private func bindPreferences() {
+        preferences.$activationCorner
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] corner in
+                self?.pipeline.updateCorner(corner)
+                self?.hudState.activationCorner = corner
+            }
+            .store(in: &cancellables)
+
+        preferences.$splitZoneProfile
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] profile in
+                self?.pipeline.updateSplitProfile(profile)
+                self?.hudState.splitZoneProfile = profile
+            }
+            .store(in: &cancellables)
+
+        preferences.$splitY
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] splitY in
+                self?.pipeline.updateSplitY(splitY)
+                self?.hudState.splitY = splitY
+            }
+            .store(in: &cancellables)
+
+        preferences.$hapticProfile
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] profile in
+                self?.actuatorEngine.isEnabled = (profile == .whisper)
+            }
+            .store(in: &cancellables)
+
+        preferences.$whisperActuationID
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] id in
+                self?.actuatorEngine.whisperActuationID = Int32(id)
+            }
+            .store(in: &cancellables)
+
+        preferences.$showDebugHUDAlways
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateHUDVisibility()
+            }
+            .store(in: &cancellables)
+
+        preferences.$experimentalSwipeEnabled
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                self?.pipeline.updateAdaptiveSwipe(enabled)
+                self?.hudState.experimentalSwipeEnabled = enabled
+            }
+            .store(in: &cancellables)
+
+        preferences.$forceTouchShiftEnabled
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] enabled in
+                self?.pipeline.updateForceTouchShift(enabled)
+                self?.hudState.forceTouchShiftEnabled = enabled
+            }
+            .store(in: &cancellables)
+
+        preferences.$selectedTrackpadID
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] id in
+                guard let self else { return }
+                self.pipeline.updateSelectedTrackpadID(id)
+                if let info = self.resolvedInitialTrackpad() {
+                    self.hudState.activeTrackpad = info
+                    self.hudController.refreshPhysicalSize()
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    private func syncPreferencesToPipeline() {
+        pipeline.updateCorner(preferences.activationCorner)
+        pipeline.updateSplitProfile(preferences.splitZoneProfile)
+        pipeline.updateSplitY(preferences.splitY)
+        pipeline.updateAdaptiveSwipe(preferences.experimentalSwipeEnabled)
+        pipeline.updateForceTouchShift(preferences.forceTouchShiftEnabled)
+        pipeline.updateSelectedTrackpadID(preferences.selectedTrackpadID)
+        hudState.experimentalSwipeEnabled = preferences.experimentalSwipeEnabled
+        hudState.forceTouchShiftEnabled = preferences.forceTouchShiftEnabled
+
+        let pocket = pipeline.pocketSize
+        hudState.activationCorner = preferences.activationCorner
+        hudState.cornerPocketWidth = pocket.width
+        hudState.cornerPocketHeight = pocket.height
+        hudState.splitZoneProfile = preferences.splitZoneProfile
+        hudState.splitY = preferences.splitY
+
+        actuatorEngine.isEnabled = (preferences.hapticProfile == .whisper)
+        actuatorEngine.whisperActuationID = Int32(preferences.whisperActuationID)
+    }
+
+    private func bindSafetyHooks() {
+        permissionsManager.onAccessibilityRevoked = { [weak self] in
+            self?.emergencyResetToIdle(reason: "Accessibility отозван")
+        }
+
+        eventTap.onEmergencyKillSwitch = { [weak self] in
+            self?.emergencyResetToIdle(reason: "Kill-switch 5× Esc")
+        }
+
+        eventTap.onTapDisabled = { [weak self] _ in
+            self?.emergencyResetToIdle(reason: "CGEventTap отключён системой")
+        }
+
+        let pipelineForClicks = pipeline
+        eventTap.onMouseStripLeftButtonChanged = { down in
+            pipelineForClicks.setLeftButtonDown(down)
+        }
+        eventTap.onMouseStripRightClick = {
+            pipelineForClicks.rightClick()
+        }
+
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.emergencyResetToIdle(reason: "Сон Mac")
+            }
+        }
+        wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.emergencyResetToIdle(reason: "Выключение экрана")
+            }
+        }
+        wsCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.emergencyResetToIdle(reason: "Смена сессии")
+            }
+        }
+
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.shutdown()
+            }
+        }
+    }
+
+    private func resolvedInitialTrackpad() -> TrackpadDeviceInfo? {
+        let selected = preferences.selectedTrackpadID
+        if selected != 0, let match = connectedTrackpads.first(where: { $0.deviceID == selected }) {
+            return match
+        }
+        return connectedTrackpads.first(where: { $0.isBuiltIn }) ?? connectedTrackpads.first
+    }
+
+    private func applyPipelineResult(_ result: TouchPipelineProcessor.ProcessedResult) {
+        if result.deviceID != 0,
+           preferences.selectedTrackpadID == 0,
+           hudState.activeTrackpad.deviceID != result.deviceID,
+           let matched = connectedTrackpads.first(where: { $0.deviceID == result.deviceID }) {
+            hudState.activeTrackpad = matched
+            hudController.refreshPhysicalSize()
+        }
+
+        switch result.action {
+        case .enteredKeyboard(let savedPoint):
+            enterKeyboardMode(restoreCursorTo: savedPoint, reason: "Угловой жест")
+        case .exitedKeyboard:
+            exitKeyboardMode(reason: "Обратный угловой жест")
+        case .none:
+            break
+        }
+
+        for output in result.outputs {
+            if case let .keyboardTap(x, y, pressure) = output {
+                hudState.recordTap(x: x, y: y, pressure: pressure)
+                actuatorEngine.trigger(.tapProbe)
+            }
+        }
+
+        hudState.fsmState = result.fsmState
+        hudState.activeTouches = result.activeTouches
+        hudState.fingerRoles = result.roles
+        hudState.keyboardLanguage = result.language
+        hudState.keyboardLayer = result.layer
+        hudState.shiftState = result.shiftState
+        hudState.candidates = result.candidates
+        hudState.rawCurrentWord = result.rawCurrentWord
+        hudState.highlightedKeyID = result.highlightedKeyID
+        hudState.activeSwipePoints = result.activeSwipePoints
+        updateHUDVisibility()
+    }
+
+    private func enterKeyboardMode(restoreCursorTo savedPoint: CGPoint?, reason: String) {
+        permissionsManager.refreshPermissions()
+        guard permissionsManager.isAccessibilityGranted else {
+            pipeline.forceResetToIdle()
+            isKeyboardModeActive = false
+            lastStatusMessage = "Нужен доступ Accessibility!"
+            lastError = "Разрешите Accessibility в Системных настройках для блокировки курсора."
+            permissionsManager.requestAccessibility()
+            updateHUDVisibility()
+            return
+        }
+
+        do {
+            if !eventTap.isInstalled {
+                try eventTap.start()
+            }
+            eventTap.setSuppressing(true)
+            pipeline.ensureKeyboardStateEntered()
+            isKeyboardModeActive = true
+            lastError = nil
+            lastStatusMessage = "KEYBOARD активен (\(reason))"
+
+            if let savedPoint {
+                pipeline.warpCursor(to: savedPoint)
+            } else {
+                pipeline.syncCursorFromSystem()
+            }
+
+            actuatorEngine.trigger(.modeEntered)
+            updateHUDVisibility()
+        } catch {
+            pipeline.forceResetToIdle()
+            eventTap.setSuppressing(false)
+            isKeyboardModeActive = false
+            lastError = error.localizedDescription
+            lastStatusMessage = "Ошибка CGEventTap"
+            updateHUDVisibility()
+        }
+    }
+
+    private func exitKeyboardMode(reason: String) {
+        pipeline.releaseMouseButtonsIfNeeded()
+        eventTap.setSuppressing(false)
+        pipeline.forceResetToIdle()
+        if isKeyboardModeActive {
+            actuatorEngine.trigger(.modeExited)
+        }
+        isKeyboardModeActive = false
+        lastStatusMessage = "IDLE (\(reason))"
+        hudState.fsmState = .idle
+        hudState.fingerRoles = [:]
+        hudState.candidates = []
+        hudState.rawCurrentWord = ""
+        hudState.highlightedKeyID = nil
+        hudState.activeSwipePoints = []
+        updateHUDVisibility()
+    }
+
+    private func updateHUDVisibility() {
+        let isArming: Bool
+        switch hudState.fsmState {
+        case .cornerArmed, .exitArmed:
+            isArming = true
+        case .idle, .keyboard:
+            isArming = false
+        }
+
+        let shouldShow = isKeyboardModeActive || isArming || preferences.showDebugHUDAlways
+        hudController.updateVisibility(shouldShow: shouldShow)
+    }
+}
