@@ -40,17 +40,17 @@ func renderIcon(pixelSize: Int) -> Data? {
         color: NSColor.black.withAlphaComponent(0.36).cgColor
     )
     let shadowPath = NSBezierPath(roundedRect: iconRect, xRadius: radius, yRadius: radius)
-    NSColor(calibratedRed: 1.0, green: 0.48, blue: 0.08, alpha: 1.0).setFill()
+    NSColor(calibratedRed: 0.10, green: 0.72, blue: 0.40, alpha: 1.0).setFill()
     shadowPath.fill()
     cgCtx.restoreGState()
 
     let squirclePath = NSBezierPath(roundedRect: iconRect, xRadius: radius, yRadius: radius)
     squirclePath.addClip()
 
-    let orangeStart = NSColor(calibratedRed: 1.0, green: 0.42, blue: 0.05, alpha: 1.0)
-    let orangeMid = NSColor(calibratedRed: 1.0, green: 0.54, blue: 0.10, alpha: 1.0)
-    let orangeEnd = NSColor(calibratedRed: 1.0, green: 0.66, blue: 0.16, alpha: 1.0)
-    let gradient = NSGradient(colorsAndLocations: (orangeStart, 0.0), (orangeMid, 0.55), (orangeEnd, 1.0))
+    let greenStart = NSColor(calibratedRed: 0.08, green: 0.64, blue: 0.34, alpha: 1.0)
+    let greenMid = NSColor(calibratedRed: 0.13, green: 0.75, blue: 0.42, alpha: 1.0)
+    let greenEnd = NSColor(calibratedRed: 0.18, green: 0.85, blue: 0.50, alpha: 1.0)
+    let gradient = NSGradient(colorsAndLocations: (greenStart, 0.0), (greenMid, 0.55), (greenEnd, 1.0))
     gradient?.draw(in: iconRect, angle: -45)
 
     // Subtle green-tinted ambient rim at bottom-right + white top sheen

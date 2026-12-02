@@ -1,19 +1,18 @@
 import SwiftUI
 
 /// Brand palette following SingAR dark luxury neutrals, native macOS system accent
-/// (`Color.accentColor`) for interactive controls/HUD zones, orange identity icon,
-/// and emerald green ambient card/header highlights.
+/// (`Color.accentColor`) for interactive controls/HUD zones, and emerald green
+/// reserved exclusively for the M-tovik logo icon.
 extension Color {
     // MARK: - Native System Accent
 
     /// Resolves dynamically to whatever accent color is selected in macOS System Settings.
     static let brandAccent = Color.accentColor
 
-    // MARK: - Orange App Identity
+    // MARK: - Green Logo Identity (Logo Only)
 
-    static let brandOrangeStart = Color(red: 1.0, green: 0.44, blue: 0.06)
-    static let brandOrangeEnd = Color(red: 1.0, green: 0.62, blue: 0.14)
-    static let brandOrange = Color(red: 1.0, green: 0.50, blue: 0.08)
+    static let brandGreenStart = Color(red: 0.09, green: 0.68, blue: 0.36)
+    static let brandGreenEnd = Color(red: 0.16, green: 0.84, blue: 0.48)
 
     // MARK: - SingAR Dark Luxury Neutrals
 
@@ -24,27 +23,16 @@ extension Color {
     static let brandCardHover = Color.primary.opacity(0.08)
     static let brandBorder = Color.primary.opacity(0.08)
 
-    // MARK: - Semantic & Ambient Accents
+    // MARK: - Semantic Status Accents
 
-    static let brandGreen = Color(red: 0.18, green: 0.80, blue: 0.48)
-    static let brandGreenAmbient = Color(red: 0.14, green: 0.72, blue: 0.42)
+    static let brandGreen = Color(red: 0.16, green: 0.78, blue: 0.44)
     static let brandViolet = Color(red: 0.72, green: 0.32, blue: 0.95)
     static let brandAmber = Color(red: 1.0, green: 0.68, blue: 0.20)
 }
 
 extension LinearGradient {
-    static let brandOrange = LinearGradient(
-        colors: [.brandOrangeStart, .brandOrangeEnd],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-
-    static let brandGreenAmbient = LinearGradient(
-        colors: [
-            Color.brandGreenAmbient.opacity(0.18),
-            Color.brandGreen.opacity(0.06),
-            Color.clear
-        ],
+    static let brandGreenLogo = LinearGradient(
+        colors: [.brandGreenStart, .brandGreenEnd],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )

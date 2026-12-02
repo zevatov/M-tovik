@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// Clean release Settings window styled in SingAR / ReTypeR design system with
-/// orange app badge, emerald green ambient header accent, and native macOS accent controls.
+/// Stock macOS release Settings window styled in the ReTypeR / SingAR layout,
+/// keeping green strictly on the app logo and native macOS accent colors everywhere else.
 public struct SettingsView: View {
     @ObservedObject private var coordinator = AppCoordinator.shared
     @ObservedObject private var permissions = PermissionsManager.shared
@@ -29,8 +29,8 @@ public struct SettingsView: View {
                 if !prefs.splitZoneProfile.usesTopStrip {
                     prefs.splitZoneProfile = .hybrid
                 }
-                let clamped = min(max(newPct, 15.0), 42.0)
-                prefs.splitY = 1.0 - (clamped / 100.0)
+                let roundedPct = min(max(newPct.rounded(), 15.0), 42.0)
+                prefs.splitY = 1.0 - (roundedPct / 100.0)
             }
         )
     }
@@ -71,9 +71,9 @@ public struct SettingsView: View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(LinearGradient.brandOrange)
+                    .fill(LinearGradient.brandGreenLogo)
                     .frame(width: 44, height: 44)
-                    .shadow(color: Color.brandOrange.opacity(0.35), radius: 6, x: 0, y: 3)
+                    .shadow(color: Color.brandGreen.opacity(0.28), radius: 6, x: 0, y: 3)
                 Image(systemName: "hand.draw")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundColor(.white)
@@ -103,13 +103,6 @@ public struct SettingsView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(12)
-        .background(LinearGradient.brandGreenAmbient)
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.brandGreen.opacity(0.26), lineWidth: 1)
-        )
     }
 
     private var permissionsAlertCard: some View {
@@ -151,8 +144,8 @@ public struct SettingsView: View {
                         Text(mode.displayName).tag(mode)
                     }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 260)
+                .labelsHidden()
+                .frame(width: 240)
             }
 
             if prefs.launchTriggerMode == .cornerArc {
@@ -165,17 +158,8 @@ public struct SettingsView: View {
                             Text(corner.displayName).tag(corner)
                         }
                     }
-                    .frame(width: 185)
-
-                    Button(coordinator.isRecordingLaunchGesture ? "Коснитесь угла…" : "Задать") {
-                        if coordinator.isRecordingLaunchGesture {
-                            coordinator.cancelLaunchGestureRecording()
-                        } else {
-                            coordinator.beginLaunchGestureRecording()
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .labelsHidden()
+                    .frame(width: 240)
                 }
             }
 
@@ -190,29 +174,19 @@ public struct SettingsView: View {
                         Text(profile.displayName).tag(profile)
                     }
                 }
-                .frame(width: 260)
+                .labelsHidden()
+                .frame(width: 240)
             }
 
             if prefs.splitZoneProfile.usesTopStrip {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Размер области мыши")
-                            .font(.system(size: 12))
-                        Spacer()
-                        Text(String(format: "%.0f%%", (1.0 - prefs.splitY) * 100.0))
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.accentColor)
-                    }
-
-                    HStack(spacing: 8) {
-                        Slider(value: mouseAreaPercentBinding, in: 15...42, step: 1)
-
-                        Button("По умолчанию (35%)") {
-                            prefs.splitY = 0.65
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
+                HStack(spacing: 12) {
+                    Text("Размер области мыши")
+                        .font(.system(size: 12))
+                    Slider(value: mouseAreaPercentBinding, in: 15...42)
+                    Text(String(format: "%.0f%%", (1.0 - prefs.splitY) * 100.0))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.accentColor)
+                        .frame(width: 36, alignment: .trailing)
                 }
             }
         }
@@ -237,6 +211,7 @@ public struct SettingsView: View {
                         Text(model.displayName).tag(model)
                     }
                 }
+                .labelsHidden()
                 .frame(width: 240)
             }
 
@@ -251,6 +226,7 @@ public struct SettingsView: View {
                             Text("\(dev.name) (\(dev.formattedDimensions))").tag(dev.deviceID)
                         }
                     }
+                    .labelsHidden()
                     .frame(width: 240)
                 }
             }
@@ -306,11 +282,11 @@ public struct SettingsView: View {
                 .toggleStyle(.switch)
 
             if prefs.experimentalSwipeEnabled {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Text("Сила режима жестов")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
-                    Slider(value: $prefs.swipeSensitivity, in: 0.2...1.0, step: 0.05)
+                    Slider(value: $prefs.swipeSensitivity, in: 0.2...1.0)
                     Text(String(format: "%.0f%%", prefs.swipeSensitivity * 100.0))
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .foregroundColor(.accentColor)

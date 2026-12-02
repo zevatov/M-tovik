@@ -7,6 +7,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover?
     private var globalClickMonitor: Any?
+    private var statusTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
@@ -36,9 +37,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         updateStatusIcon()
+
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateStatusIcon()
+            }
+        }
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        statusTimer?.invalidate()
+        statusTimer = nil
         AppCoordinator.shared.shutdown()
     }
 
@@ -147,40 +156,46 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let dotColor: NSColor = {
             if !hasAX { return .systemOrange }
-            return isActive ? .systemGreen : NSColor(white: 0.65, alpha: 1.0)
+            return isActive ? .systemGreen : .systemGray
         }()
 
-        let config = NSImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        let isDark = (UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark")
+            || (button.window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+            || (NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+        let baseColor: NSColor = isDark ? .white : NSColor(white: 0.1, alpha: 1.0)
+
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [baseColor]))
         guard let glyph = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "M-tovik")?
             .withSymbolConfiguration(config) else { return }
 
-        let width: CGFloat = 32
+        let width: CGFloat = 28
         let height: CGFloat = 18
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
-            // Black pill badge so the icon stays crisp white even on a completely light/white menu bar.
-            let pillRect = NSRect(x: 0.5, y: 1.0, width: width - 1.0, height: height - 2.0)
-            let pillPath = NSBezierPath(roundedRect: pillRect, xRadius: 4.5, yRadius: 4.5)
-            NSColor.black.withAlphaComponent(0.92).setFill()
-            pillPath.fill()
-
-            NSColor.white.withAlphaComponent(0.22).setStroke()
-            pillPath.lineWidth = 0.75
-            pillPath.stroke()
-
             let glyphRect = NSRect(
-                x: 4.0,
-                y: (height - glyph.size.height) / 2.0,
+                x: 0,
+                y: (height - glyph.size.height) / 2,
                 width: glyph.size.width,
                 height: glyph.size.height
             )
-            glyph.draw(in: glyphRect)
 
-            let dotSize: CGFloat = 5.5
+            if let cgImage = glyph.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                let ctx = NSGraphicsContext.current?.cgContext
+                ctx?.saveGState()
+                ctx?.clip(to: glyphRect, mask: cgImage)
+                baseColor.setFill()
+                ctx?.fill(glyphRect)
+                ctx?.restoreGState()
+            } else {
+                baseColor.set()
+                glyph.draw(in: glyphRect)
+            }
+
+            let dotSize: CGFloat = 6.0
             let dotRect = NSRect(
-                x: width - dotSize - 4.0,
-                y: (height - dotSize) / 2.0,
+                x: width - dotSize - 1,
+                y: (height - dotSize) / 2,
                 width: dotSize,
                 height: dotSize
             )
