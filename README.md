@@ -1,83 +1,161 @@
 <div align="center">
 
-# M-tovik
+# 🖐️ M-tovik
 
-**Бесшумная iPhone-подобная клавиатура и Split-Zone мышь на трекпаде MacBook — без единого касания физической клавиатуры**
+**Нативная утилита для macOS, превращающая трекпад MacBook или Magic Trackpad в бесшумную виртуальную клавиатуру QWERTY / ЙЦУКЕН и Split-Zone мышь**
 
-[![macOS](https://img.shields.io/badge/macOS-15.0%2B-000000?style=flat-square&logo=apple&logoColor=white)](https://www.apple.com/macos/)
-[![Swift](https://img.shields.io/badge/Swift-5.9%2B-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e?style=flat-square)](LICENSE)
-[![Data: CC-BY-SA-4.0](https://img.shields.io/badge/Dictionaries-CC--BY--SA--4.0-blue?style=flat-square)](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md)
+[![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-black?style=for-the-badge&logo=apple&logoColor=white)](https://apple.com/macos)
+[![Swift 5.9](https://img.shields.io/badge/Swift-5.9-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
+[![Tests Passing](https://img.shields.io/badge/Tests-44%2F44%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
+[![License MIT](https://img.shields.io/badge/License-MIT-007AFF?style=for-the-badge)](LICENSE)
+[![Data CC-BY-SA-4.0](https://img.shields.io/badge/Dictionaries-CC--BY--SA--4.0-2563EB?style=for-the-badge)](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
 
-*100% Offline & Private • Native Swift • 1:1 Physical Trackpad HUD • Zero-Keyboard Toggle*
+<br/>
 
-[Возможности](#-возможности) • [Управление](#️-управление-без-клавиатуры) • [Сборка и запуск](#️-сборка-и-тесты) • [Руководство](docs/SETTINGS_GUIDE.md) • [Безопасность](SECURITY.md)
+<img src="assets/hero_banner.png" alt="M-tovik Hero Banner" width="850" />
+
+<br/>
+
+[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#-возможности-v101) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Дорожная карта ](docs/ROADMAP.md) • [ Сборка ](#-сборка-из-исходников)
 
 </div>
 
 ---
 
-## О проекте
-
-**M-tovik** (*MacBook Touchpad Virtual Keyboard*) — нативная open-source утилита для строки меню macOS, превращающая встроенный трекпад MacBook или внешний Apple Magic Trackpad в **бесшумную сенсорную клавиатуру QWERTY / ЙЦУКЕН с неактивируемым Glass HUD и встроенной зоной мыши**.
-
-Вся обработка касаний и языковое ранжирование происходят **полностью локально**: приложение не отправляет ни одного байта в сеть, не использует буфер обмена для печати и не логирует набираемый текст.
+**M-tovik** (*MacBook Touchpad Virtual Keyboard*) — нативное open-source приложение строки меню для macOS, позволяющее набирать текст на английском и русском языках прямо по стеклянному трекпаду **без единого касания физической клавиатуры** и без щелчков клавиш. Вся обработка 120 Гц мультитач-кадров, словарей и нейросетей работает полностью локально на устройстве.
 
 ---
 
-## ✨ Возможности
+## 📸 Интерфейс приложения
 
-| Возможность | Как устроено |
+<div align="center">
+  <table border="0">
+    <tr>
+      <td align="center" width="40%" valign="top">
+        <b>Строка меню (Быстрое управление)</b><br/><br/>
+        <img src="assets/menubar_popover.png" alt="M-tovik Menu Bar" width="300" />
+      </td>
+      <td align="center" width="60%" valign="top">
+        <b>Окно настроек (Параметры и статистика)</b><br/><br/>
+        <img src="assets/settings_preview.png" alt="M-tovik Settings" width="440" />
+      </td>
+    </tr>
+  </table>
+  <br/>
+  <b>Неактивируемый Glass HUD в масштабе трекпада (1:1)</b><br/><br/>
+  <img src="assets/hud_preview.png" alt="M-tovik Glass HUD" width="680" />
+</div>
+
+Подробное руководство по каждому параметру доступно в документе:  
+👉 **[Руководство по настройкам M-tovik](docs/SETTINGS_GUIDE.md)**
+
+---
+
+## Возможности v1.0.1
+
+### Клавиатура на трекпаде и Split-Zone мышь
+
+- **Вход и выход без физической клавиатуры**: выберите удобный способ запуска — дугу по часовой стрелке в любом из 4 углов трекпада (`BottomRight` по умолчанию) или быстрый **тап 4 пальцами**, с автоматическим откатом случайного микросдвига курсора при входе.
+- **Физический 1:1 и изменяемый Glass HUD**: окно клавиатуры автоматически считывает физические миллиметры активного трекпада (`Air 13"`, `Air 15"`, `Pro 14"`, `Pro 16"`, `Magic Trackpad` или `Авто`), поддерживает ручное изменение размера за правый нижний угол и скрытие букв на клавишах.
+- **Наведение и 2D-байесовская коррекция (EN + RU)**: в режиме `Aim-and-Lift` палец подсвечивает клавишу при скольжении и печатает при отрыве, а по нажатию `Space` промахи по соседним клавишам исправляются по словарям (~57.8k RU / ~46.7k EN слов из [ReTypeR](https://github.com/zevatov/ReTypeR)) с QuickType-подсказками.
+- **Полноценная Split-Zone мышь**: верхняя полоса (настраивается от `15%` до `42%`, по умолчанию `35%`, в системном акцентном цвете macOS) управляет курсором, кликами, **зажатым перетаскиванием и ресайзом окон** (`leftMouseDragged`), а 2 пальца в любом месте трекпада скроллят и делают ПКМ.
+- **Прямой Unicode-ввод и изоляция курсора**: в режиме клавиатуры физический курсор отвязывается через `CGAssociateMouseAndMouseCursorPosition(false)` + `.cghidEventTap`, а символы вставляются напрямую через `CGEventKeyboardSetUnicodeString` без использования буфера обмена и переключения системной раскладки.
+- **Taptic Engine и экспериментальные режимы (Beta)**: простой тумблер тихого тактильного отклика (`MTActuator` Whisper ID 1 / `0 dB`), опциональный **свайп-ввод словами** (**CoreML BiGRU-CTC** + Prefix Trie / DTW) с регулировкой силы от `20%` до `100%` и **Force Touch Shift**.
+- **Приватная статистика ввода**: счётчики введённых символов, слов и нажатий в настройках — без сохранения текста, логов и сетевых запросов.
+
+---
+
+## Управление без клавиатуры
+
+| Жест / Действие | Результат |
 |---|---|
-| **Ноль касаний физической клавиатуры** | Вход и выход выполняются угловым обводом на самом трекпаде (по часовой стрелке — вход, против — выход) с автоматическим возвратом курсора в исходную точку. |
-| **1:1 физический Glass HUD** | Окно автоматически считывает размеры сенсора активного трекпада в миллиметрах и отображается в натуральном физическом масштабе 1:1. |
-| **Наведение и Tap-коррекция (EN + RU)** | Подсветка клавиши под пальцем при наведении + отрыв для ввода (`Aim-and-Lift`), 2D-байесовская коррекция промахов по словарям (~104k слов) и 3 кандидата QuickType. |
-| **Split-Zone (Мышь + Клавиатура)** | Верхняя полоса трекпада управляет курсором и кликом без выхода из режима клавиатуры, а 2 пальца скроллят и делают правый клик. |
-| **Заморозка системного курсора** | В режиме набора физический трекпад отвязан от спрайта курсора (`CGAssociateMouseAndMouseCursorPosition` + `.cghidEventTap`), а вставка идёт напрямую через `CGEventKeyboardSetUnicodeString`. |
-| **Taptic Engine (`0 dB` / `Whisper`)** | По умолчанию используется самый тихий импульс (`actuationID = 1`) или режим абсолютной тишины (`Dead Silent 0 dB`). |
-| **Экспериментальные режимы (Beta)** | В настройках можно включить свайп-ввод словами (**CoreML BiGRU-CTC** + Prefix Trie Beam Search / DTW) и **Force Touch Shift**. |
+| Дуга по часовой стрелке в выбранном углу (или тап 4 пальцами) | Вход в режим клавиатуры и появление Glass HUD |
+| Движение и отрыв пальца в нижней зоне | Подсветка клавиши под пальцем (`Aim-and-Lift`) и ввод символа |
+| Верхняя полоса (`35%` по умолчанию) | Движение курсора, тап-клик, физический клик и перетаскивание/ресайз окон |
+| 2 пальца на трекпаде | Плавный скролл и правый клик (`2`-пальцевый тап) |
+| Обратная дуга против часовой стрелки в том же углу / кнопка `×` на HUD | Скрытие клавиатуры и возврат к обычному трекпаду (`M-tovik` остаётся в меню) |
+| **`Esc × 5`** (за 2 секунды) | Аварийный аппаратный сброс захвата курсора в `IDLE` |
 
 ---
 
-## 🕹️ Управление без клавиатуры
+## Требования
 
-1. **Вход в режим клавиатуры:** поставьте один палец в **нижний правый угол** трекпада и сделайте короткую дугу **по часовой стрелке**.
-2. **Ввод текста (EN / RU):** водите пальцем по нижней части трекпада (клавиша подсвечивается в HUD) и отпускайте для ввода, либо тапайте быстро — пробел автоматически исправит случайные промахи по соседним клавишам.
-3. **Мышь и скролл:** верхняя полоса (`35%` по умолчанию) — плавное движение курсора и тап-клик; **2 пальца** где угодно — скролл и правый клик.
-4. **Выход:** обратная дуга **против часовой стрелки** в том же углу, кнопка в Menu Bar или аварийный сброс **`5× Esc`**.
+- macOS **15.0+** (Sequoia / Tahoe)
+- Разрешение **Accessibility** (Универсальный доступ — для заморозки курсора в зоне клавиатуры и прямой вставки Unicode-событий)
 
 ---
 
-## 🛠️ Сборка и тесты
+## Установка
 
-Требования: **macOS 15.0+**, **Xcode 16+**, [`XcodeGen`](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+<div align="center">
+  <img src="assets/real_dmg_window.png" alt="M-tovik DMG Drag & Drop" width="700" />
+</div>
+
+1. Скачайте **[`M-tovik.dmg`](https://github.com/zevatov/M-tovik/releases/latest)** из раздела [Releases](https://github.com/zevatov/M-tovik/releases).
+2. Перетащите **M-tovik** в папку **Applications**.
+3. Запустите приложение из **Applications**. При первом запуске:
+   - Предоставьте разрешение **Accessibility** в окне онбординга — оно необходимо для изоляции курсора и ввода текста.
+   - Приложение подписано сертификатом Apple Development (Team ID `3ZMM724J2P`, Hardened Runtime) и **не нотаризовано** — Gatekeeper может потребовать `ПКМ → Открыть` при первом запуске; выданные разрешения сохраняются между обновлениями благодаря стабильному Team ID.
+
+---
+
+## 🗺️ Дорожная карта и Экосистема
+
+### Экосистема нативных утилит для macOS
+M-tovik развивается как часть серии локальных, быстрых и бесплатных инструментов в нативном стиле Apple от [Stanislav Zevatov](https://github.com/zevatov):
+- 🎙️ **[SingAR](https://github.com/zevatov/SingAR)** — нативный голосовой ввод, ассистент диктовки и vibe-кодинга для macOS (локальный Whisper + Metal, буфер обмена).
+- ⌨️ **[ReTypeR](https://github.com/zevatov/ReTypeR)** — мгновенная умная автоконвертация раскладки клавиатуры без сети и задержек.
+- 🖐️ **[M-tovik](https://github.com/zevatov/M-tovik)** — бесшумная сенсорная клавиатура и Split-Zone мышь на трекпаде MacBook без единого нажатия физических клавиш.
+
+Полный план развития и статус подсистем — [`docs/ROADMAP.md`](docs/ROADMAP.md).
+
+---
+
+## Приватность
+
+M-tovik работает **100% оффлайн**:
+- **Ноль сетевых запросов**: приложение не выходит в сеть и не содержит телеметрии или аналитики.
+- **Нулевое логирование ввода**: набираемые символы и слова никогда не сохраняются в файлы, `UserDefaults` или системные логи; [`StatisticsManager`](Sources/Services/StatisticsManager.swift) хранит исключительно целочисленные счётчики.
+- **Без буфера обмена**: вставка символов идёт напрямую через `CGEventKeyboardSetUnicodeString`.
+
+Полная модель угроз и границы доверия — [`SECURITY.md`](SECURITY.md).
+
+---
+
+## Сборка из исходников
+
+Проект использует [XcodeGen](https://github.com/yonaskolb/XcodeGen) и [dmgbuild](https://dmgbuild.readthedocs.io/):
 
 ```bash
-# Генерация Xcode-проекта из project.yml
-xcodegen generate
-
-# Запуск всех модульных тестов
-xcodebuild test -project M-tovik.xcodeproj -scheme M-tovik -destination 'platform=macOS'
-
-# Сборка Release-пакета
+xcodegen generate          # генерация M-tovik.xcodeproj из project.yml
 xcodebuild build -project M-tovik.xcodeproj -scheme M-tovik -configuration Release
-
-# Сборка .dmg (требуется dmgbuild или hdiutil)
-./scripts/build_dmg.sh
 ```
 
-> [!NOTE]
-> Для работы глобального перехвата событий (`CGEventTap`) и приватного `MultitouchSupport.framework` приложению требуется разрешение **Универсальный доступ (Accessibility)**.
+Сборка готового брендированного DMG-образа (Universal `arm64 + x86_64`):
+
+```bash
+scripts/build_dmg.sh       # → M-tovik.dmg + M-tovik.dmg.sha256 в корне проекта
+```
+
+Запуск тестов:
+
+```bash
+xcodebuild test -project M-tovik.xcodeproj -scheme M-tovik -destination 'platform=macOS'
+```
 
 ---
 
-## 🧩 Экосистема
+## Данные частотности
 
-M-tovik разработан в единой дизайн-системе и инженерном стандарте с проектами **[ReTypeR](https://github.com/zevatov/ReTypeR)** (донор словарей EN/RU `CC-BY-SA-4.0`, биграммных моделей и паттерна `NSPanel`) и **[SingAR](https://github.com/zevatov/SingAR)**.
+Файлы `frequency_ru.txt`, `frequency_en.txt`, `bigram_ru.bin`, `bigram_en.bin` в `Resources/Dictionaries/` производны от проекта [FrequencyWords](https://github.com/hermitdave/FrequencyWords) (корпус OpenSubtitles 2018) и распространяются по лицензии **CC-BY-SA-4.0**.  
+Подробности и атрибуция: [`FREQUENCY_DATA_LICENSE.md`](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md) и [`NOTICE.md`](NOTICE.md).
 
 ---
 
-## 📄 Лицензия
+## Лицензия & Авторство
 
-- Исходный код приложения распространяется под лицензией [MIT](LICENSE).
-- Частотные словари и биграммы (`Resources/Dictionaries/`) распространяются под лицензией [CC-BY-SA-4.0](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md).
+- Код M-tovik распространяется под лицензией **MIT** — см. [`LICENSE`](LICENSE).
+- Данные частотности распространяются по лицензии **CC-BY-SA-4.0** — см. [`FREQUENCY_DATA_LICENSE.md`](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md) и [`NOTICE.md`](NOTICE.md).
+- Автор: [Stanislav Zevatov](https://github.com/zevatov)
+- Канал разработки: [t.me/vostr_dev](https://t.me/vostr_dev)
