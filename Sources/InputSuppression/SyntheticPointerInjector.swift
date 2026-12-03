@@ -45,9 +45,23 @@ public struct PointerAccumulator: Sendable {
     }
 }
 
+/// Protocol seam around pointer/mouse synthesis for headless pipeline tests.
+public protocol PointerInjecting: AnyObject {
+    var isLeftButtonDown: Bool { get }
+    func currentCursorLocation() -> CGPoint?
+    func syncCursorFromSystem()
+    func warpCursor(to point: CGPoint)
+    func movePointer(dx: Double, dy: Double)
+    func setLeftButtonDown(_ down: Bool)
+    func releaseLeftButtonIfNeeded()
+    func leftClick()
+    func rightClick()
+    func scroll(dx: Double, dy: Double)
+}
+
 /// Dispatches tagged synthetic pointer, click, drag, and scroll events that pass
 /// cleanly through `GuardedEventTap` via `MTovikEventTag.magic`.
-public final class SyntheticPointerInjector {
+public final class SyntheticPointerInjector: PointerInjecting {
     private let eventSource: CGEventSource?
     private let lock = NSLock()
     private var accumulator = PointerAccumulator()

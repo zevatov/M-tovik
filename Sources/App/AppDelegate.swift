@@ -12,13 +12,32 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        _ = AppLogger.shared
+
+        // Guard against blank placeholder SwiftUI windows on launch (SingAR pattern).
+        DispatchQueue.main.async {
+            for window in NSApp.windows where window.level == .normal && window.title.isEmpty {
+                window.orderOut(nil)
+            }
+        }
 
         setupStatusItem()
-        AppCoordinator.shared.start()
 
-        if !PermissionsManager.shared.isAccessibilityGranted {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                WindowManager.shared.showOnboarding()
+        if !AppLogger.isRunningTests {
+            AppCoordinator.shared.start()
+
+            if !PermissionsManager.shared.isAccessibilityGranted && !AppPreferences.shared.hasCompletedOnboarding {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    WindowManager.shared.showOnboarding()
+                }
+            } else if PermissionsManager.shared.isAccessibilityGranted {
+                let version = AppVersion.displayVersion
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    WindowManager.shared.showInfoToast(
+                        message: "M-tovik \(version) запущен в строке меню",
+                        kind: .success
+                    )
+                }
             }
         }
 
@@ -45,6 +64,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        togglePopover()
+        return true
+    }
+
     public func applicationWillTerminate(_ notification: Notification) {
         statusTimer?.invalidate()
         statusTimer = nil
@@ -52,6 +80,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItem() {
+        // Clean up stale position artifacts and keep icon away from system Clock/Control Center (ReTypeR pattern).
+        UserDefaults.standard.removeObject(forKey: "NSStatusItem Preferred Position MTovikStatusItem")
+        let prefKey = "NSStatusItem Preferred Position Item-0"
+        let currentPos = UserDefaults.standard.double(forKey: prefKey)
+        if currentPos < 400 || currentPos > 1800 {
+            UserDefaults.standard.set(620.0, forKey: prefKey)
+        }
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.isVisible = true
         if let button = statusItem.button {
@@ -144,8 +180,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quitApp() {
-        AppCoordinator.shared.shutdown()
-        NSApplication.shared.terminate(nil)
+        confirmExit()
+    }
+
+    private func confirmExit() {
+        let alert = NSAlert()
+        alert.messageText = "Выход"
+        alert.informativeText = "Вы действительно хотите выйти из M-tovik?"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Выйти")
+        alert.addButton(withTitle: "Отмена")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            AppCoordinator.shared.shutdown()
+            NSApplication.shared.terminate(nil)
+        }
     }
 
     private func updateStatusIcon() {

@@ -83,6 +83,24 @@ public struct KeyboardCanvasView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
             }
+
+            if let banner = hudState.statusBanner, !banner.isEmpty {
+                HStack {
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(banner)
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundColor(.brandAmber)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.brandAmber.opacity(0.16))
+                    .cornerRadius(6)
+                    .padding(.trailing, 10)
+                }
+            }
         }
         .frame(maxWidth: .infinity)
     }

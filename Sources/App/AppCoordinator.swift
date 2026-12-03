@@ -5,7 +5,7 @@ import CoreGraphics
 
 /// Thread-safe, non-isolated touch pipeline owner so `MultitouchBridge`'s
 /// high-priority serial queue never blocks on `@MainActor`.
-private final class TouchPipelineProcessor: @unchecked Sendable {
+internal final class TouchPipelineProcessor: @unchecked Sendable {
     struct ProcessedResult {
         let action: CornerFSMAction
         let fsmState: CornerFSMState
@@ -25,8 +25,8 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    private let pointerInjector = SyntheticPointerInjector()
-    private let unicodeInjector = UnicodeInjector()
+    private let pointerInjector: PointerInjecting
+    private let textInjector: TextInjecting
     private let cornerFSM: CornerActivationFSM
     private let splitRouter = SplitZoneRouter()
     private let swipeDecoder = DtwSwipeDecoder(scorer: LanguageScorer.shared)
@@ -37,25 +37,31 @@ private final class TouchPipelineProcessor: @unchecked Sendable {
     private var physicalClickInCurrentMouseStroke = false
     private var isRecordingLaunchGesture = false
 
-    init(initialLanguage: KeyboardLanguage) {
-        let injector = pointerInjector
+    init(
+        initialLanguage: KeyboardLanguage,
+        pointerInjector: PointerInjecting = SyntheticPointerInjector(),
+        textInjector: TextInjecting = UnicodeInjector(),
+        onStatisticsRecorded: ((_ charactersDelta: Int, _ wordsDelta: Int) -> Void)? = { charsDelta, wordsDelta in
+            Task { @MainActor in
+                StatisticsManager.shared.record(charactersDelta: charsDelta, wordsDelta: wordsDelta, interactionsDelta: 1)
+            }
+        }
+    ) {
+        self.pointerInjector = pointerInjector
+        self.textInjector = textInjector
         let coreML = CoreMLSwipeDecoder(scorer: LanguageScorer.shared, dtwFallback: swipeDecoder)
         self.coreMLSwipeDecoder = coreML
         self.cornerFSM = CornerActivationFSM(cursorPositionProvider: {
-            injector.currentCursorLocation()
+            pointerInjector.currentCursorLocation()
         })
         self.typingSession = TypingSessionController(
             initialLanguage: initialLanguage,
             decoder: BayesianTapDecoder(scorer: LanguageScorer.shared),
             swipeDecoder: swipeDecoder,
             coreMLSwipeDecoder: coreML,
-            injector: unicodeInjector
+            injector: textInjector
         )
-        self.typingSession.onStatisticsRecorded = { charsDelta, wordsDelta in
-            Task { @MainActor in
-                StatisticsManager.shared.record(charactersDelta: charsDelta, wordsDelta: wordsDelta, interactionsDelta: 1)
-            }
-        }
+        self.typingSession.onStatisticsRecorded = onStatisticsRecorded
     }
 
     func setRecordingLaunchGesture(_ recording: Bool) {
@@ -377,21 +383,63 @@ public final class AppCoordinator: ObservableObject {
 
     public let hudState = HUDState()
     public let actuatorEngine = MTActuatorEngine()
-    public let permissionsManager = PermissionsManager.shared
-    public let preferences = AppPreferences.shared
+    public let permissionsManager: PermissionsChecking
+    public let preferences: AppPreferences
 
     private let bridge = MultitouchBridge()
-    private let eventTap = GuardedEventTap()
-    private let pipeline: TouchPipelineProcessor
+    private let eventTap: EventTapControlling
+    internal let pipeline: TouchPipelineProcessor
     private let hudController: HUDPanelController
+    private let enableHUDWindow: Bool
+    private let toastHandler: (String, InfoToast.Kind) -> Void
     private var cancellables = Set<AnyCancellable>()
     private var isStarted = false
 
-    private init() {
+    private convenience init() {
         let preferred = SystemLayoutDetector.detectPreferredLanguages().first ?? .en
-        self.pipeline = TouchPipelineProcessor(initialLanguage: preferred)
+        self.init(
+            initialLanguage: preferred,
+            permissionsManager: PermissionsManager.shared,
+            preferences: .shared,
+            statistics: .shared,
+            eventTap: GuardedEventTap(),
+            pointerInjector: SyntheticPointerInjector(),
+            textInjector: UnicodeInjector(),
+            enableHUDWindow: true,
+            toastHandler: { message, kind in
+                WindowManager.shared.showInfoToast(message: message, kind: kind)
+            }
+        )
+    }
+
+    internal init(
+        initialLanguage: KeyboardLanguage = .en,
+        permissionsManager: PermissionsChecking,
+        preferences: AppPreferences,
+        statistics: StatisticsManager,
+        eventTap: EventTapControlling,
+        pointerInjector: PointerInjecting,
+        textInjector: TextInjecting,
+        enableHUDWindow: Bool = false,
+        toastHandler: @escaping (String, InfoToast.Kind) -> Void = { _, _ in }
+    ) {
+        self.permissionsManager = permissionsManager
+        self.preferences = preferences
+        self.eventTap = eventTap
+        self.enableHUDWindow = enableHUDWindow
+        self.toastHandler = toastHandler
+        self.pipeline = TouchPipelineProcessor(
+            initialLanguage: initialLanguage,
+            pointerInjector: pointerInjector,
+            textInjector: textInjector,
+            onStatisticsRecorded: { charsDelta, wordsDelta in
+                Task { @MainActor in
+                    statistics.record(charactersDelta: charsDelta, wordsDelta: wordsDelta, interactionsDelta: 1)
+                }
+            }
+        )
         self.hudController = HUDPanelController(hudState: hudState)
-        self.hudState.keyboardLanguage = preferred
+        self.hudState.keyboardLanguage = initialLanguage
         self.hudController.onCloseHUDRequested = { [weak self] in
             self?.closeHUDOnly()
         }
@@ -444,10 +492,12 @@ public final class AppCoordinator: ObservableObject {
             }
             lastStatusMessage = "Трекпад подключён (IDLE)"
             lastError = nil
+            AppLogger.shared.log("✅ MultitouchBridge started: \(connectedTrackpads.count) trackpad(s)")
         } catch {
             lastError = error.localizedDescription
             lastStatusMessage = "Ошибка трекпада"
-            NSLog("[AppCoordinator] MultitouchBridge start failed: %@", error.localizedDescription)
+            AppLogger.shared.logPipeline(stage: "start", code: "bridge_error", reason: AppLogger.sanitizedError(error))
+            toastHandler("Не удалось подключить трекпад: \(error.localizedDescription)", .warning)
         }
 
         updateHUDVisibility()
@@ -469,8 +519,13 @@ public final class AppCoordinator: ObservableObject {
         }
     }
 
-    public func emergencyResetToIdle(reason: String = "Аварийный сброс") {
+    public func emergencyResetToIdle(reason: String = "Аварийный сброс", notifyUser: Bool = false) {
+        let wasActive = isKeyboardModeActive
+        AppLogger.shared.logPipeline(stage: "safetyReset", action: "idle", reason: reason)
         exitKeyboardMode(reason: reason)
+        if notifyUser && wasActive {
+            toastHandler("M-tovik сброшен в IDLE: \(reason)", .warning)
+        }
     }
 
     public func closeHUDOnly() {
@@ -649,15 +704,46 @@ public final class AppCoordinator: ObservableObject {
 
     private func bindSafetyHooks() {
         permissionsManager.onAccessibilityRevoked = { [weak self] in
-            self?.emergencyResetToIdle(reason: "Accessibility отозван")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let wasActive = self.isKeyboardModeActive
+                self.emergencyResetToIdle(reason: "Accessibility отозван", notifyUser: false)
+                self.toastHandler(
+                    wasActive
+                        ? "Доступ Accessibility отключён — режим клавиатуры остановлен"
+                        : "Доступ Универсального доступа отключён",
+                    .warning
+                )
+            }
+        }
+
+        permissionsManager.onAccessibilityRestored = { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.toastHandler("Доступ Универсального доступа восстановлен", .success)
+            }
         }
 
         eventTap.onEmergencyKillSwitch = { [weak self] in
-            self?.emergencyResetToIdle(reason: "Kill-switch 5× Esc")
+            Task { @MainActor [weak self] in
+                self?.emergencyResetToIdle(reason: "Kill-switch 5× Esc", notifyUser: true)
+            }
         }
 
         eventTap.onTapDisabled = { [weak self] _ in
-            self?.emergencyResetToIdle(reason: "CGEventTap отключён системой")
+            Task { @MainActor [weak self] in
+                self?.emergencyResetToIdle(reason: "CGEventTap отключён системой", notifyUser: true)
+            }
+        }
+
+        if let concretePermissions = permissionsManager as? PermissionsManager {
+            concretePermissions.$isSecureEventInputEnabled
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] secure in
+                    guard let self, self.isKeyboardModeActive else { return }
+                    self.hudState.statusBanner = secure ? "Secure Input" : nil
+                }
+                .store(in: &cancellables)
         }
 
         let pipelineForClicks = pipeline
@@ -703,7 +789,7 @@ public final class AppCoordinator: ObservableObject {
         return preferences.trackpadModelPreset.resolvedDeviceInfo(hardwareFallback: hardware)
     }
 
-    private func applyPipelineResult(_ result: TouchPipelineProcessor.ProcessedResult) {
+    internal func applyPipelineResult(_ result: TouchPipelineProcessor.ProcessedResult) {
         if let recorded = result.recordedGesture {
             isRecordingLaunchGesture = false
             preferences.launchTriggerMode = recorded.mode
@@ -751,13 +837,15 @@ public final class AppCoordinator: ObservableObject {
         updateHUDVisibility()
     }
 
-    private func enterKeyboardMode(restoreCursorTo savedPoint: CGPoint?, reason: String) {
+    internal func enterKeyboardMode(restoreCursorTo savedPoint: CGPoint?, reason: String) {
         permissionsManager.refreshPermissions()
         guard permissionsManager.isAccessibilityGranted else {
             pipeline.forceResetToIdle()
             isKeyboardModeActive = false
             lastStatusMessage = "Нужен доступ Accessibility!"
             lastError = "Разрешите Accessibility в Системных настройках для блокировки курсора."
+            AppLogger.shared.logPipeline(stage: "enterKeyboard", code: "ax_denied", reason: reason)
+            toastHandler("Нужен доступ Accessibility в Системных настройках", .warning)
             permissionsManager.requestAccessibility()
             updateHUDVisibility()
             return
@@ -773,33 +861,47 @@ public final class AppCoordinator: ObservableObject {
             lastError = nil
             lastStatusMessage = "KEYBOARD активен (\(reason))"
 
+            if permissionsManager.isSecureEventInputEnabled {
+                hudState.statusBanner = "Secure Input"
+                AppLogger.shared.logPipeline(stage: "enterKeyboard", code: "secure_input", reason: "active")
+                toastHandler("Активен Secure Input — системный ввод в поля паролей ограничен macOS", .warning)
+            } else {
+                hudState.statusBanner = nil
+            }
+
             if let savedPoint {
                 pipeline.warpCursor(to: savedPoint)
             } else {
                 pipeline.syncCursorFromSystem()
             }
 
+            AppLogger.shared.logPipeline(stage: "enterKeyboard", action: "keyboard", reason: reason)
             actuatorEngine.trigger(.modeEntered)
             updateHUDVisibility()
         } catch {
             pipeline.forceResetToIdle()
             eventTap.setSuppressing(false)
             isKeyboardModeActive = false
+            hudState.statusBanner = nil
             lastError = error.localizedDescription
             lastStatusMessage = "Ошибка CGEventTap"
+            AppLogger.shared.logPipeline(stage: "enterKeyboard", code: "event_tap_error", reason: AppLogger.sanitizedError(error))
+            toastHandler("Ошибка запуска CGEventTap — проверьте Accessibility", .warning)
             updateHUDVisibility()
         }
     }
 
-    private func exitKeyboardMode(reason: String) {
+    internal func exitKeyboardMode(reason: String) {
         pipeline.releaseMouseButtonsIfNeeded()
         eventTap.setSuppressing(false)
         pipeline.forceResetToIdle()
         if isKeyboardModeActive {
             actuatorEngine.trigger(.modeExited)
+            AppLogger.shared.logPipeline(stage: "exitKeyboard", action: "idle", reason: reason)
         }
         isKeyboardModeActive = false
         lastStatusMessage = "IDLE (\(reason))"
+        hudState.statusBanner = nil
         hudState.fsmState = .idle
         hudState.fingerRoles = [:]
         hudState.candidates = []
@@ -819,6 +921,7 @@ public final class AppCoordinator: ObservableObject {
         }
 
         let shouldShow = isKeyboardModeActive || isArming || preferences.showDebugHUDAlways
+        guard enableHUDWindow else { return }
         hudController.updateVisibility(shouldShow: shouldShow)
     }
 }

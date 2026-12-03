@@ -5,6 +5,8 @@ import Combine
 public final class AppPreferences: ObservableObject {
     public static let shared = AppPreferences()
 
+    private let defaults: UserDefaults
+
     private enum Keys {
         static let launchTriggerMode = "mtovik.launchTriggerMode"
         static let activationCorner = "mtovik.activationCorner"
@@ -21,68 +23,73 @@ public final class AppPreferences: ObservableObject {
         static let selectedTrackpadID = "mtovik.selectedTrackpadID"
         static let customHUDWidth = "mtovik.customHUDWidth"
         static let customHUDHeight = "mtovik.customHUDHeight"
+        static let hasCompletedOnboarding = "mtovik.hasCompletedOnboarding"
     }
 
     @Published public var launchTriggerMode: LaunchTriggerMode {
-        didSet { UserDefaults.standard.set(launchTriggerMode.rawValue, forKey: Keys.launchTriggerMode) }
+        didSet { defaults.set(launchTriggerMode.rawValue, forKey: Keys.launchTriggerMode) }
     }
 
     @Published public var activationCorner: ActivationCorner {
-        didSet { UserDefaults.standard.set(activationCorner.rawValue, forKey: Keys.activationCorner) }
+        didSet { defaults.set(activationCorner.rawValue, forKey: Keys.activationCorner) }
     }
 
     @Published public var splitZoneProfile: SplitZoneProfile {
-        didSet { UserDefaults.standard.set(splitZoneProfile.rawValue, forKey: Keys.splitZoneProfile) }
+        didSet { defaults.set(splitZoneProfile.rawValue, forKey: Keys.splitZoneProfile) }
     }
 
     @Published public var splitY: Double {
-        didSet { UserDefaults.standard.set(splitY, forKey: Keys.splitY) }
+        didSet { defaults.set(splitY, forKey: Keys.splitY) }
     }
 
     @Published public var hapticProfile: HapticProfile {
-        didSet { UserDefaults.standard.set(hapticProfile.rawValue, forKey: Keys.hapticProfile) }
+        didSet { defaults.set(hapticProfile.rawValue, forKey: Keys.hapticProfile) }
     }
 
     @Published public var whisperActuationID: Int {
-        didSet { UserDefaults.standard.set(whisperActuationID, forKey: Keys.whisperActuationID) }
+        didSet { defaults.set(whisperActuationID, forKey: Keys.whisperActuationID) }
     }
 
     @Published public var showDebugHUDAlways: Bool {
-        didSet { UserDefaults.standard.set(showDebugHUDAlways, forKey: Keys.showDebugHUDAlways) }
+        didSet { defaults.set(showDebugHUDAlways, forKey: Keys.showDebugHUDAlways) }
     }
 
     @Published public var experimentalSwipeEnabled: Bool {
-        didSet { UserDefaults.standard.set(experimentalSwipeEnabled, forKey: Keys.experimentalSwipeEnabled) }
+        didSet { defaults.set(experimentalSwipeEnabled, forKey: Keys.experimentalSwipeEnabled) }
     }
 
     @Published public var swipeSensitivity: Double {
-        didSet { UserDefaults.standard.set(swipeSensitivity, forKey: Keys.swipeSensitivity) }
+        didSet { defaults.set(swipeSensitivity, forKey: Keys.swipeSensitivity) }
     }
 
     @Published public var forceTouchShiftEnabled: Bool {
-        didSet { UserDefaults.standard.set(forceTouchShiftEnabled, forKey: Keys.forceTouchShiftEnabled) }
+        didSet { defaults.set(forceTouchShiftEnabled, forKey: Keys.forceTouchShiftEnabled) }
     }
 
     @Published public var showKeyLabels: Bool {
-        didSet { UserDefaults.standard.set(showKeyLabels, forKey: Keys.showKeyLabels) }
+        didSet { defaults.set(showKeyLabels, forKey: Keys.showKeyLabels) }
     }
 
     @Published public var trackpadModelPreset: TrackpadModelPreset {
-        didSet { UserDefaults.standard.set(trackpadModelPreset.rawValue, forKey: Keys.trackpadModelPreset) }
+        didSet { defaults.set(trackpadModelPreset.rawValue, forKey: Keys.trackpadModelPreset) }
     }
 
     /// 0 = auto-follow whichever connected trackpad is actively touched.
     @Published public var selectedTrackpadID: UInt64 {
-        didSet { UserDefaults.standard.set(NSNumber(value: selectedTrackpadID), forKey: Keys.selectedTrackpadID) }
+        didSet { defaults.set(NSNumber(value: selectedTrackpadID), forKey: Keys.selectedTrackpadID) }
     }
 
     /// 0 = auto 1:1 physical trackpad size; > 0 overrides HUD width/height from drag resize.
     @Published public var customHUDWidth: Double {
-        didSet { UserDefaults.standard.set(customHUDWidth, forKey: Keys.customHUDWidth) }
+        didSet { defaults.set(customHUDWidth, forKey: Keys.customHUDWidth) }
     }
 
     @Published public var customHUDHeight: Double {
-        didSet { UserDefaults.standard.set(customHUDHeight, forKey: Keys.customHUDHeight) }
+        didSet { defaults.set(customHUDHeight, forKey: Keys.customHUDHeight) }
+    }
+
+    @Published public var hasCompletedOnboarding: Bool {
+        didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.hasCompletedOnboarding) }
     }
 
     public func resetCustomHUDSize() {
@@ -90,8 +97,8 @@ public final class AppPreferences: ObservableObject {
         customHUDHeight = 0
     }
 
-    private init() {
-        let defaults = UserDefaults.standard
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         if let rawTrigger = defaults.string(forKey: Keys.launchTriggerMode),
            let trigger = LaunchTriggerMode(rawValue: rawTrigger) {
             self.launchTriggerMode = trigger
@@ -150,5 +157,6 @@ public final class AppPreferences: ObservableObject {
         self.selectedTrackpadID = (defaults.object(forKey: Keys.selectedTrackpadID) as? NSNumber)?.uint64Value ?? 0
         self.customHUDWidth = defaults.double(forKey: Keys.customHUDWidth)
         self.customHUDHeight = defaults.double(forKey: Keys.customHUDHeight)
+        self.hasCompletedOnboarding = defaults.bool(forKey: Keys.hasCompletedOnboarding)
     }
 }

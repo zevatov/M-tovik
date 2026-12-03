@@ -8,6 +8,8 @@ import SwiftUI
 public final class StatisticsManager: ObservableObject {
     public static let shared = StatisticsManager()
 
+    private let defaults: UserDefaults
+
     private enum Keys {
         static let totalCharactersTyped = "mtovik.stats.totalCharactersTyped"
         static let totalWordsTyped = "mtovik.stats.totalWordsTyped"
@@ -15,19 +17,19 @@ public final class StatisticsManager: ObservableObject {
     }
 
     @Published public private(set) var totalCharactersTyped: Int {
-        didSet { UserDefaults.standard.set(totalCharactersTyped, forKey: Keys.totalCharactersTyped) }
+        didSet { defaults.set(totalCharactersTyped, forKey: Keys.totalCharactersTyped) }
     }
 
     @Published public private(set) var totalWordsTyped: Int {
-        didSet { UserDefaults.standard.set(totalWordsTyped, forKey: Keys.totalWordsTyped) }
+        didSet { defaults.set(totalWordsTyped, forKey: Keys.totalWordsTyped) }
     }
 
     @Published public private(set) var totalInteractions: Int {
-        didSet { UserDefaults.standard.set(totalInteractions, forKey: Keys.totalInteractions) }
+        didSet { defaults.set(totalInteractions, forKey: Keys.totalInteractions) }
     }
 
-    private init() {
-        let defaults = UserDefaults.standard
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.totalCharactersTyped = defaults.integer(forKey: Keys.totalCharactersTyped)
         self.totalWordsTyped = defaults.integer(forKey: Keys.totalWordsTyped)
         self.totalInteractions = defaults.integer(forKey: Keys.totalInteractions)

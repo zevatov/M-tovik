@@ -8,6 +8,8 @@ public final class WindowManager: ObservableObject {
 
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var toastWindow: NSPanel?
+    private var toastTimer: Timer?
 
     private init() {}
 
@@ -21,7 +23,7 @@ public final class WindowManager: ObservableObject {
 
         let hostingView = NSHostingView(rootView: SettingsView())
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 600),
+            contentRect: NSRect(x: 0, y: 0, width: 530, height: 670),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -91,5 +93,69 @@ public final class WindowManager: ObservableObject {
         if let window = notification.object as? NSWindow, window == onboardingWindow {
             onboardingWindow = nil
         }
+    }
+
+    // MARK: - Non-activating Info Toasts (ReTypeR / SingAR pattern)
+
+    public func showInfoToast(message: String, kind: InfoToast.Kind = .info, duration: TimeInterval = 2.0) {
+        toastTimer?.invalidate()
+        toastTimer = nil
+        toastWindow?.close()
+        toastWindow = nil
+
+        let toastSize = NSSize(width: 340, height: 56)
+        let hostingView = NSHostingView(rootView: InfoToast(message: message, kind: kind))
+        hostingView.frame = NSRect(origin: .zero, size: toastSize)
+
+        let panel = NSPanel(
+            contentRect: NSRect(origin: .zero, size: toastSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = hostingView
+
+        if let screen = NSScreen.main ?? NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            let x = visible.origin.x + (visible.width - toastSize.width) / 2.0
+            let y = visible.origin.y + 40.0
+            panel.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
+        }
+
+        toastWindow = panel
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            panel.animator().alphaValue = 1.0
+        }
+
+        toastTimer = Timer.scheduledTimer(withTimeInterval: max(0.6, duration), repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.hideToast(panel)
+            }
+        }
+    }
+
+    private func hideToast(_ targetPanel: NSPanel) {
+        guard toastWindow === targetPanel else { return }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.35
+            targetPanel.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                targetPanel.close()
+                if self?.toastWindow === targetPanel {
+                    self?.toastWindow = nil
+                }
+            }
+        })
     }
 }

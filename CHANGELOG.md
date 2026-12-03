@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-03
+
+### Added
+- **Автозапуск при входе (`LaunchAtLoginManager`)**: интеграция с `SMAppService.mainApp`, синхронизацией `syncFromSystem()` и откатом тумблера при ошибке в Настройках.
+- **Проверка обновлений (`UpdateChecker`)**: тихая проверка `releases/latest` на GitHub при открытии Настроек, бейдж `Доступна <версия>` и ссылка на Telegram в шапке.
+- **Приватный диагностический логгер (`AppLogger`)**: запись структурных событий жизненного цикла в `~/Library/Application Support/M-tovik/mtovik.log` (права `0600`, ротация 1 МБ, TTL 7 дней, без пользовательского текста) + кнопки «Лог» и «Папка данных» в Настройках.
+- **Информационные тосты (`InfoToast`, `WindowManager.showInfoToast`)**: non-activating уведомления о запуске, отзыве/восстановлении Accessibility, `5× Esc` kill-switch, сбоях `MultitouchBridge`/`CGEventTap` и активном Secure Input.
+- **Обнаружение Secure Input (`IsSecureEventInputEnabled`)**: предупреждение в заголовке HUD и тосте при фокусе в полях паролей или Terminal Secure Keyboard Entry.
+- **Нативные тесты и релизная гигиена**: протокольные швы (`AccessibilityTrustProbing`, `EventTapControlling`, `PointerInjecting`, `LaunchAtLoginServicing`), 18 новых юнит-тестов (**62/62 passed**), [`docs/manual-testing-checklist.md`](docs/manual-testing-checklist.md), а также `--dry-run`, `--require-tag` и secret scan в CI.
+
+### Changed
+- **Жизненный цикл `AppDelegate` и `OnboardingView`**: страховка позиции иконки статус-бара, `applicationShouldHandleReopen`, `applicationShouldTerminateAfterLastWindowClosed`, скрытие пустых стартовых окон, подтверждение выхода (`confirmExit`) и флаг `hasCompletedOnboarding`.
+- Единый источник версии [`AppVersion.swift`](Sources/App/AppVersion.swift), синхронизированный с `project.yml`.
+
+### Removed
+- Удалён `docs/ROADMAP.md` и ссылки на дорожную карту.
+
 ## [1.0.1] — 2026-12-02
 
 ### Added
@@ -13,7 +30,7 @@
 - **Выбор модели трекпада (`TrackpadModelPreset`)**: ручной выбор размеров трекпада (`Авто`, `MacBook Air 13"`, `MacBook Air 15"`, `MacBook Pro 14"`, `MacBook Pro 16"`, `Apple Magic Trackpad`) без зависимости от автоопределения.
 - **Настройка способа запуска (`LaunchTriggerMode`, `ActivationCorner`)**: выпадающий список выбора угла (все 4 угла трекпада) либо переключения касанием **4 пальцами**.
 - **Скрытие букв на HUD и статистика ввода (`StatisticsManager`)**: тумблер отображения символов клавиш и приватный подсчёт введённых символов, слов и нажатий (без записи текста) вместо блока «Безопасность и приватность».
-- **Брендированная упаковка DMG и визуальные ассеты**: скрипт `scripts/generate_dmg_assets.swift`, `dmg_settings.py`, `scripts/set_dmg_icon.swift`, зелёная иконка `AppIcon.appiconset`, `assets/hero_banner.png`, `assets/real_dmg_window.png`, `assets/menubar_popover.png`, `assets/settings_preview.png`, `assets/hud_preview.png`, [`CHANGELOG.md`](CHANGELOG.md), [`NOTICE.md`](NOTICE.md) и [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- **Брендированная упаковка DMG и визуальные ассеты**: скрипт `scripts/generate_dmg_assets.swift`, `dmg_settings.py`, `scripts/set_dmg_icon.swift`, зелёная иконка `AppIcon.appiconset`, `assets/hero_banner.png`, `assets/real_dmg_window.png`, `assets/menubar_popover.png`, `assets/settings_preview.png`, `assets/hud_preview.png`, [`CHANGELOG.md`](CHANGELOG.md) и [`NOTICE.md`](NOTICE.md).
 
 ### Changed
 - **Клики и перетаскивание в полосе мыши (`GuardedEventTap`, `SyntheticPointerInjector`, `AppCoordinator`)**: физические нажатия `leftMouseDown`/`leftMouseUp` и `rightMouseDown` корректно пробрасываются в зоне мыши с генерацией `.leftMouseDragged` и защитой от повторного tap-клика — работают перемещение и ресайз окон.

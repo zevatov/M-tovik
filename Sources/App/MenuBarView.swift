@@ -74,7 +74,7 @@ public struct MenuBarView: View {
                     HStack(spacing: 4) {
                         Text("M-tovik")
                             .font(.system(size: 14, weight: .bold))
-                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1")")
+                        Text("v\(AppVersion.displayVersion)")
                             .font(.system(size: 10))
                             .foregroundColor(.secondary)
                     }

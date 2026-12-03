@@ -45,11 +45,26 @@ public enum GuardedEventTapError: Error, LocalizedError {
     }
 }
 
+/// Protocol seam around `GuardedEventTap` so `AppCoordinator` fail-safe paths
+/// (AX revocation, `tapDisabled`, `5x Esc` kill-switch) can be unit-tested offline.
+public protocol EventTapControlling: AnyObject {
+    var isInstalled: Bool { get }
+    var isSuppressing: Bool { get set }
+    var isMouseStripActive: Bool { get set }
+    var onEmergencyKillSwitch: (() -> Void)? { get set }
+    var onTapDisabled: ((CGEventType) -> Void)? { get set }
+    var onMouseStripLeftButtonChanged: ((Bool) -> Void)? { get set }
+    var onMouseStripRightClick: (() -> Void)? { get set }
+    func start() throws
+    func stop()
+    func setSuppressing(_ enabled: Bool)
+}
+
 /// Safe `CGEventTap` wrapper that suppresses native trackpad pointer/click/scroll
 /// and system gesture events while `isSuppressing == true`, always passes
 /// M-tovik's own tagged synthetic events, and supports a hard `5x Esc` kill-switch
 /// plus timeout/revocation fail-safe callbacks.
-public final class GuardedEventTap {
+public final class GuardedEventTap: EventTapControlling {
     public static let escapeKeyCode: Int64 = 53
 
     private let lock = NSLock()

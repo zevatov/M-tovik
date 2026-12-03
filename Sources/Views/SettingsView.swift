@@ -8,6 +8,8 @@ public struct SettingsView: View {
     @ObservedObject private var permissions = PermissionsManager.shared
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var stats = StatisticsManager.shared
+    @ObservedObject private var launchAtLogin = LaunchAtLoginManager.shared
+    @ObservedObject private var updateChecker = UpdateChecker.shared
 
     @State private var isResetStatsConfirmationShown = false
 
@@ -51,9 +53,11 @@ public struct SettingsView: View {
             }
             .padding(20)
         }
-        .frame(width: 530, height: 640)
+        .frame(width: 530, height: 670)
         .onAppear {
             permissions.refreshPermissions()
+            launchAtLogin.syncFromSystem()
+            updateChecker.checkForUpdates()
         }
         .confirmationDialog(
             "Сбросить статистику ввода?",
@@ -82,26 +86,65 @@ public struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("M-tovik")
                     .font(.system(size: 18, weight: .bold))
-                Text("Бесшумная виртуальная клавиатура на трекпаде • v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.1")")
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
+                HStack(spacing: 6) {
+                    Text("Бесшумная виртуальная клавиатура на трекпаде • v\(AppVersion.displayVersion)")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+
+                    if case .updateAvailable(let version, _) = updateChecker.status {
+                        Button {
+                            updateChecker.openUpdateTarget()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Circle()
+                                    .fill(Color.orange)
+                                    .frame(width: 6, height: 6)
+                                Text("Доступна \(version)")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(.orange)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.12))
+                            .cornerRadius(4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
 
             Spacer()
 
-            Link(destination: URL(string: "https://github.com/zevatov/M-tovik")!) {
-                HStack(spacing: 4) {
-                    Image(systemName: "curlybraces")
-                        .font(.system(size: 11))
-                    Text("GitHub")
-                        .font(.system(size: 11, weight: .medium))
+            HStack(spacing: 8) {
+                Link(destination: URL(string: "https://t.me/vostr_dev")!) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(Color(red: 0.2, green: 0.65, blue: 0.95))
+                        Text("Telegram")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.06))
+                    .cornerRadius(6)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.primary.opacity(0.06))
-                .cornerRadius(6)
+                .buttonStyle(.plain)
+
+                Link(destination: URL(string: "https://github.com/zevatov/M-tovik")!) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "curlybraces")
+                            .font(.system(size: 11))
+                        Text("GitHub")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.06))
+                    .cornerRadius(6)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -301,6 +344,18 @@ public struct SettingsView: View {
             Toggle("Показывать HUD в режиме ожидания (IDLE)", isOn: $prefs.showDebugHUDAlways)
                 .font(.system(size: 12))
                 .toggleStyle(.switch)
+
+            Divider()
+
+            Toggle(
+                "Запускать M-tovik при входе в систему",
+                isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.setEnabled($0) }
+                )
+            )
+            .font(.system(size: 12))
+            .toggleStyle(.switch)
         }
         .padding(14)
         .background(Color.brandCard)
@@ -311,7 +366,7 @@ public struct SettingsView: View {
     private var statisticsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Статистика ввода", systemImage: "chart.bar")
+                Label("Статистика и диагностика", systemImage: "chart.bar")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.accentColor)
                 Spacer()
@@ -322,16 +377,6 @@ public struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
-                Button {
-                    isResetStatsConfirmationShown = true
-                } label: {
-                    Label("Сбросить", systemImage: "trash")
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .disabled(stats.totalCharactersTyped == 0 && stats.totalWordsTyped == 0 && stats.totalInteractions == 0)
             }
 
             HStack(spacing: 8) {
@@ -350,6 +395,38 @@ public struct SettingsView: View {
                     value: "\(stats.totalInteractions)",
                     icon: "hand.tap"
                 )
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Button {
+                    NSWorkspace.shared.open(AppLogger.logFileURL)
+                } label: {
+                    Label("Лог (mtovik.log)", systemImage: "doc.text.magnifyingglass")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    NSWorkspace.shared.open(AppLogger.appSupportDirectory)
+                } label: {
+                    Label("Папка данных", systemImage: "folder")
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button {
+                    isResetStatsConfirmationShown = true
+                } label: {
+                    Label("Сбросить", systemImage: "trash")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.bordered)
+                .disabled(stats.totalCharactersTyped == 0 && stats.totalWordsTyped == 0 && stats.totalInteractions == 0)
             }
         }
         .padding(14)

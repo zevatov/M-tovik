@@ -78,6 +78,7 @@ public struct OnboardingView: View {
                 }
 
                 Button {
+                    AppPreferences.shared.hasCompletedOnboarding = true
                     WindowManager.shared.closeOnboarding()
                 } label: {
                     Text(permissions.isAccessibilityGranted ? "Начать использование" : "Закрыть")

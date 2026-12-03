@@ -6,10 +6,10 @@
 
 [![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-black?style=for-the-badge&logo=apple&logoColor=white)](https://apple.com/macos)
 [![Swift 5.9](https://img.shields.io/badge/Swift-5.9-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
-[![Tests Passing](https://img.shields.io/badge/Tests-44%2F44%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-62%2F62%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
 [![License MIT](https://img.shields.io/badge/License-MIT-007AFF?style=for-the-badge)](LICENSE)
 [![Data CC-BY-SA-4.0](https://img.shields.io/badge/Dictionaries-CC--BY--SA--4.0-2563EB?style=for-the-badge)](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md)
-[![Release](https://img.shields.io/badge/Release-v1.0.1-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
+[![Release](https://img.shields.io/badge/Release-v1.0.2-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
 
 <br/>
 
@@ -17,7 +17,7 @@
 
 <br/>
 
-[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#-возможности-v101) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Дорожная карта ](docs/ROADMAP.md) • [ Сборка ](#-сборка-из-исходников)
+[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#-возможности-v102) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Сборка ](#-сборка-из-исходников)
 
 </div>
 
@@ -52,7 +52,7 @@
 
 ---
 
-## Возможности v1.0.1
+## Возможности v1.0.2
 
 ### Клавиатура на трекпаде и Split-Zone мышь
 
@@ -100,23 +100,19 @@
 
 ---
 
-## 🗺️ Дорожная карта и Экосистема
-
-### Экосистема нативных утилит для macOS
+## Экосистема нативных утилит для macOS
 M-tovik развивается как часть серии локальных, быстрых и бесплатных инструментов в нативном стиле Apple от [Stanislav Zevatov](https://github.com/zevatov):
 - 🎙️ **[SingAR](https://github.com/zevatov/SingAR)** — нативный голосовой ввод, ассистент диктовки и vibe-кодинга для macOS (локальный Whisper + Metal, буфер обмена).
 - ⌨️ **[ReTypeR](https://github.com/zevatov/ReTypeR)** — мгновенная умная автоконвертация раскладки клавиатуры без сети и задержек.
 - 🖐️ **[M-tovik](https://github.com/zevatov/M-tovik)** — бесшумная сенсорная клавиатура и Split-Zone мышь на трекпаде MacBook без единого нажатия физических клавиш.
 
-Полный план развития и статус подсистем — [`docs/ROADMAP.md`](docs/ROADMAP.md).
-
 ---
 
 ## Приватность
 
-M-tovik работает **100% оффлайн**:
-- **Ноль сетевых запросов**: приложение не выходит в сеть и не содержит телеметрии или аналитики.
-- **Нулевое логирование ввода**: набираемые символы и слова никогда не сохраняются в файлы, `UserDefaults` или системные логи; [`StatisticsManager`](Sources/Services/StatisticsManager.swift) хранит исключительно целочисленные счётчики.
+M-tovik работает **локально на устройстве**:
+- **Ноль телеметрии и облачного ввода**: вся обработка 120 Гц касаний, словарей и CoreML-моделей выполняется офлайн; единственная сетевая операция — тихая проверка нового релиза GitHub при открытии настроек ([`UpdateChecker.swift`](Sources/Services/UpdateChecker.swift)).
+- **Нулевое логирование ввода**: набираемые символы и слова никогда не сохраняются в файлы, `UserDefaults` или системные логи; [`StatisticsManager`](Sources/Services/StatisticsManager.swift) хранит исключительно целочисленные счётчики, а [`AppLogger`](Sources/Services/AppLogger.swift) записывает только диагностические события жизненного цикла (`0600`, ротация 1 МБ, TTL 7 дней).
 - **Без буфера обмена**: вставка символов идёт напрямую через `CGEventKeyboardSetUnicodeString`.
 
 Полная модель угроз и границы доверия — [`SECURITY.md`](SECURITY.md).

@@ -7,7 +7,43 @@ on:
     branches: [ main ]
 
 jobs:
+  release-hygiene:
+    name: Secret Scan & Release Hygiene
+    runs-on: ubuntu-latest
+    env:
+      SECRET_SCAN_PATTERN: 'your_github_repo|\?key=|[?&](api_key|apikey|access_token|token)=|AIzaSy[A-Za-z0-9_-]{30,}'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Scan Sources/ for leaked secrets
+        run: |
+          set -o pipefail
+          if grep -REnI "$SECRET_SCAN_PATTERN" Sources/; then
+            echo "FATAL: potential secrets found in Sources/." >&2
+            exit 1
+          else
+            rc=$?
+            if [ "$rc" -ne 1 ]; then
+              echo "FATAL: grep failed with rc=$rc" >&2
+              exit 1
+            fi
+            echo "PASS: 0 leaked secret matches in Sources/."
+          fi
+
+      - name: Release hygiene — build_dmg.sh --dry-run
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build_dmg.sh
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            ./scripts/build_dmg.sh --dry-run --require-tag
+          else
+            ./scripts/build_dmg.sh --dry-run
+          fi
+
   test:
+    name: Build & Unit Tests (macOS)
+    needs: release-hygiene
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -28,3 +64,19 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGN_STYLE="Manual"
+
+      - name: Build Universal Release & Verify Architectures
+        run: |
+          xcodebuild build \
+            -project M-tovik.xcodeproj \
+            -scheme M-tovik \
+            -configuration Release \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath build/ci-release \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE="Manual" \
+            -quiet
+          ARCHS=$(lipo -archs build/ci-release/Build/Products/Release/M-tovik.app/Contents/MacOS/M-tovik)
+          echo "Release architectures: $ARCHS"
+          [[ "$ARCHS" == *"arm64"* && "$ARCHS" == *"x86_64"* ]]
