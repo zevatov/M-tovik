@@ -294,4 +294,79 @@ final class AppCoordinatorAndPipelineTests: XCTestCase {
         XCTAssertEqual(resCorner.recordedGesture?.mode, .cornerArc)
         XCTAssertEqual(resCorner.recordedGesture?.corner, .topLeft)
     }
+
+    @MainActor
+    func testFrameDispatchGateSuppressesIdleChurnAndThrottlesVisualUpdates() {
+        let gate = AppCoordinator.FrameDispatchGate()
+        let idleResult = TouchPipelineProcessor.ProcessedResult(
+            action: .none,
+            fsmState: .idle,
+            outputs: [],
+            roles: [:],
+            activeTouches: [],
+            language: .en,
+            layer: .letters,
+            shiftState: .off,
+            candidates: [],
+            rawCurrentWord: "",
+            highlightedKeyID: nil,
+            activeSwipePoints: [],
+            deviceID: 1,
+            isMouseStripActive: false,
+            recordedGesture: nil
+        )
+
+        // Repeated quiet idle frames must not wake MainActor at 120 Hz.
+        XCTAssertFalse(gate.shouldDispatch(idleResult, now: 1.0))
+        XCTAssertFalse(gate.shouldDispatch(idleResult, now: 1.008))
+
+        // Transition into active keyboard state dispatches immediately.
+        let activeTouch1 = TouchPoint(id: 1, x: 0.4, y: 0.3, state: .touching, timestamp: 1.016)
+        let activeResult1 = TouchPipelineProcessor.ProcessedResult(
+            action: .none,
+            fsmState: .keyboard,
+            outputs: [],
+            roles: [1: .keyboard],
+            activeTouches: [activeTouch1],
+            language: .en,
+            layer: .letters,
+            shiftState: .off,
+            candidates: [],
+            rawCurrentWord: "",
+            highlightedKeyID: "f",
+            activeSwipePoints: [],
+            deviceID: 1,
+            isMouseStripActive: false,
+            recordedGesture: nil
+        )
+        XCTAssertTrue(gate.shouldDispatch(activeResult1, now: 1.016))
+
+        // Same semantic state 8ms later (120 Hz) is throttled; 20ms later (~50-60 Hz) passes.
+        XCTAssertFalse(gate.shouldDispatch(activeResult1, now: 1.024))
+        XCTAssertTrue(gate.shouldDispatch(activeResult1, now: 1.036))
+
+        // Discrete output (tap) always bypasses visual throttle immediately.
+        let tapResult = TouchPipelineProcessor.ProcessedResult(
+            action: .none,
+            fsmState: .keyboard,
+            outputs: [.keyboardTap(x: 0.4, y: 0.3, pressure: 0.5)],
+            roles: [1: .keyboard],
+            activeTouches: [activeTouch1],
+            language: .en,
+            layer: .letters,
+            shiftState: .off,
+            candidates: [],
+            rawCurrentWord: "f",
+            highlightedKeyID: "f",
+            activeSwipePoints: [],
+            deviceID: 1,
+            isMouseStripActive: false,
+            recordedGesture: nil
+        )
+        XCTAssertTrue(gate.shouldDispatch(tapResult, now: 1.037))
+
+        // Returning to idle dispatches once to clear HUD, then goes quiet again.
+        XCTAssertTrue(gate.shouldDispatch(idleResult, now: 1.050))
+        XCTAssertFalse(gate.shouldDispatch(idleResult, now: 1.058))
+    }
 }

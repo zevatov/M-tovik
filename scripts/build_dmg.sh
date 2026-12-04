@@ -40,7 +40,7 @@ APP_PATH="$BUILD_DIR/Build/Products/Release/$APP_NAME.app"
 STAGING="$ROOT/build/dmg-staging"
 STAGED_APP_PATH="$STAGING/$APP_NAME.app"
 SIGN_IDENTITY="Apple Development"
-DMGBUILD_BIN="${DMGBUILD_BIN:-/opt/anaconda3/bin/dmgbuild}"
+DMGBUILD_BIN="${DMGBUILD_BIN:-$(command -v dmgbuild 2>/dev/null || echo /opt/anaconda3/bin/dmgbuild)}"
 
 APPVERSION_FILE="$ROOT/Sources/App/AppVersion.swift"
 PROJECT_YML="$ROOT/project.yml"

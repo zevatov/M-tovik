@@ -6,10 +6,10 @@
 
 [![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-black?style=for-the-badge&logo=apple&logoColor=white)](https://apple.com/macos)
 [![Swift 5.9](https://img.shields.io/badge/Swift-5.9-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
-[![Tests Passing](https://img.shields.io/badge/Tests-62%2F62%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-64%2F64%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
 [![License MIT](https://img.shields.io/badge/License-MIT-007AFF?style=for-the-badge)](LICENSE)
 [![Data CC-BY-SA-4.0](https://img.shields.io/badge/Dictionaries-CC--BY--SA--4.0-2563EB?style=for-the-badge)](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md)
-[![Release](https://img.shields.io/badge/Release-v1.0.2-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
+[![Release](https://img.shields.io/badge/Release-v1.0.3-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
 
 <br/>
 
@@ -17,7 +17,7 @@
 
 <br/>
 
-[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#-возможности-v102) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Сборка ](#-сборка-из-исходников)
+[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#-возможности-v103) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Сборка ](#-сборка-из-исходников)
 
 </div>
 
@@ -52,7 +52,7 @@
 
 ---
 
-## Возможности v1.0.2
+## Возможности v1.0.3
 
 ### Клавиатура на трекпаде и Split-Zone мышь
 

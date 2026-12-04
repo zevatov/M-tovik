@@ -48,8 +48,11 @@ public final class WindowManager: ObservableObject {
     }
 
     @objc private func settingsWindowWillClose(notification: Notification) {
-        if let window = notification.object as? NSWindow, window == settingsWindow {
-            settingsWindow = nil
+        if let window = notification.object as? NSWindow {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+            if window == settingsWindow {
+                settingsWindow = nil
+            }
         }
     }
 
@@ -90,8 +93,11 @@ public final class WindowManager: ObservableObject {
     }
 
     @objc private func onboardingWindowWillClose(notification: Notification) {
-        if let window = notification.object as? NSWindow, window == onboardingWindow {
-            onboardingWindow = nil
+        if let window = notification.object as? NSWindow {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+            if window == onboardingWindow {
+                onboardingWindow = nil
+            }
         }
     }
 
@@ -121,7 +127,11 @@ public final class WindowManager: ObservableObject {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = hostingView
 
-        if let screen = NSScreen.main ?? NSScreen.screens.first {
+        let mouseLocation = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        if let screen = targetScreen {
             let visible = screen.visibleFrame
             let x = visible.origin.x + (visible.width - toastSize.width) / 2.0
             let y = visible.origin.y + 40.0

@@ -30,4 +30,10 @@ final class LanguageScorerTests: XCTestCase {
             XCTAssertGreaterThan(good, bad)
         }
     }
+
+    func testSpellCheckerDoesNotBlindlyAcceptAllCapsGibberish() {
+        let scorer = LanguageScorer()
+        XCTAssertFalse(scorer.spellCheckerSaysValid("QZXJKV", language: "en"))
+        XCTAssertFalse(scorer.spellCheckerSaysValid("ЩЪФЙЦК", language: "ru"))
+    }
 }

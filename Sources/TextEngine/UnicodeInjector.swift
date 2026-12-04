@@ -43,7 +43,8 @@ public final class UnicodeInjector: TextInjecting {
     private let eventSource: CGEventSource?
 
     public init() {
-        self.eventSource = CGEventSource(stateID: .hidSystemState)
+        // Use .privateState so physically held modifier keys never leak into injected text.
+        self.eventSource = CGEventSource(stateID: .privateState)
     }
 
     public func insertText(_ text: String) {

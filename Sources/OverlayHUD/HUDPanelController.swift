@@ -68,6 +68,7 @@ public final class HUDPanelController {
     private var resizeHandlePanel: NonActivatingHUDPanel?
     private var lastAppliedSize: CGSize = .zero
     private let hudState: HUDState
+    nonisolated(unsafe) private var screenParametersObserver: NSObjectProtocol?
 
     public var customSizeOverride: CGSize?
     public var onCloseHUDRequested: (() -> Void)?
@@ -75,7 +76,7 @@ public final class HUDPanelController {
 
     public init(hudState: HUDState) {
         self.hudState = hudState
-        NotificationCenter.default.addObserver(
+        self.screenParametersObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
@@ -83,6 +84,12 @@ public final class HUDPanelController {
             Task { @MainActor in
                 self?.refreshPhysicalSize()
             }
+        }
+    }
+
+    deinit {
+        if let observer = screenParametersObserver {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 

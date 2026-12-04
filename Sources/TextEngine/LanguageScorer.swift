@@ -382,7 +382,10 @@ public final class LanguageScorer {
         Self.validatedCacheLock.unlock()
         if let cached { return cached }
 
-        let probes = [lower, word, word.capitalized]
+        // Avoid probing ALL-CAPS tokens: macOS NSSpellChecker treats arbitrary uppercase
+        // strings as valid acronyms and returns NSNotFound.
+        let capitalized = lower.capitalized
+        let probes = capitalized == lower ? [lower] : [lower, capitalized]
         let valid = probes.contains { probe in
             let range = NSSpellChecker.shared.checkSpelling(
                 of: probe,

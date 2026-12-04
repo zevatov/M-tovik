@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [1.0.3] — 2026-12-04
+
+### Fixed
+- **Безопасность памяти CoreFoundation (`MultitouchBridge`, `MTActuatorEngine`)**: заменён небезопасный мост `CFArray as NSArray` + `Unmanaged<AnyObject>` на прямой `CFArrayGetCount`/`CFArrayGetValueAtIndex` и типизированный `Unmanaged<CFTypeRef>`, устраняя риск `EXC_BAD_ACCESS` в `objc_release` (`AutoreleasePoolPage`).
+- **Автовосстановление после сна и смены сессии (`AppCoordinator`, `MultitouchBridge`, `MTActuatorEngine`)**: добавлен перезапуск `MultitouchBridge` по `NSWorkspace.didWakeNotification` / `sessionDidBecomeActiveNotification` с дебаунсом и одноразовое переоткрытие `MTActuator` при протухшем хендле после сна.
+- **Синтетический ввод (`UnicodeInjector`)**: `CGEventSource` переведён с `.hidSystemState` на `.privateState`, чтобы физически зажатые модификаторы не искажали ввод Unicode и Backspace.
+- **Проверка орфографии (`LanguageScorer`)**: исключена передача сырых ALL-CAPS токенов в `NSSpellChecker`, который ошибочно принимал произвольный капс за валидные акронимы.
+- **Утечки и энергопотребление (`AppDelegate`, `AppCoordinator`, `HUDPanelController`, `WindowManager`, `AppLogger`)**:
+  - удалён 1-секундный `statusTimer` — иконка строки меню обновляется событийно (смена темы, пробуждение, права, режим);
+  - добавлен `FrameDispatchGate` и diff-проверки `@Published` в `AppCoordinator`, исключающие холостые 120 Гц перерисовки HUD в режиме IDLE и дросселирующие чисто визуальные обновления до 60 Гц;
+  - закрыты утечки `NotificationCenter` observers в `AppCoordinator`, `HUDPanelController` и `WindowManager`;
+  - предкомпилированы регулярные выражения (`static let`) в `AppLogger.sanitize`, тосты позиционируются на экране курсора.
+
 ## [1.0.2] — 2026-12-03
 
 ### Added

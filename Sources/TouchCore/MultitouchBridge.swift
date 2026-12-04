@@ -192,6 +192,11 @@ public final class MultitouchBridge {
         self.isRunning = true
     }
 
+    public func restart() throws {
+        stop()
+        try start()
+    }
+
     public func stop() {
         stateLock.lock()
         guard isRunning else {
@@ -256,11 +261,14 @@ public final class MultitouchBridge {
     private func enumerateDevices() -> [UnsafeMutableRawPointer] {
         var result: [UnsafeMutableRawPointer] = []
         if let listUnmanaged = fnCreateList?() {
-            let devices = listUnmanaged.takeRetainedValue() as NSArray
-            for item in devices {
-                let ptr = Unmanaged.passUnretained(item as AnyObject).toOpaque()
-                _ = Unmanaged<AnyObject>.fromOpaque(ptr).retain()
-                result.append(ptr)
+            let cfArray = listUnmanaged.takeRetainedValue()
+            let count = CFArrayGetCount(cfArray)
+            result.reserveCapacity(count)
+            for idx in 0..<count {
+                guard let rawPtr = CFArrayGetValueAtIndex(cfArray, idx) else { continue }
+                let cfObj = Unmanaged<CFTypeRef>.fromOpaque(rawPtr).takeUnretainedValue()
+                let retainedPtr = Unmanaged.passRetained(cfObj).toOpaque()
+                result.append(retainedPtr)
             }
         }
         if result.isEmpty, let def = fnCreateDefault?() {

@@ -74,20 +74,27 @@ public final class AppLogger {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
+    private static let urlRegex = try? NSRegularExpression(
+        pattern: "(https?|wss?)://\\S+",
+        options: .caseInsensitive
+    )
+    private static let queryKeyRegex = try? NSRegularExpression(
+        pattern: "([?&](key|api_key|apiKey|access_token|token)=)[^\\s&]+",
+        options: .caseInsensitive
+    )
+
     /// Strips URLs and query secrets before writing to NSLog or disk.
     public static func sanitize(_ message: String) -> String {
         var out = message
-        let urlPattern = "(https?|wss?)://\\S+"
-        if let urlRegex = try? NSRegularExpression(pattern: urlPattern, options: .caseInsensitive) {
+        if let urlRegex {
             out = urlRegex.stringByReplacingMatches(
                 in: out,
                 range: NSRange(out.startIndex..., in: out),
                 withTemplate: "<url-redacted>"
             )
         }
-        let queryKeyPattern = "([?&](key|api_key|apiKey|access_token|token)=)[^\\s&]+"
-        if let keyRegex = try? NSRegularExpression(pattern: queryKeyPattern, options: .caseInsensitive) {
-            out = keyRegex.stringByReplacingMatches(
+        if let queryKeyRegex {
+            out = queryKeyRegex.stringByReplacingMatches(
                 in: out,
                 range: NSRange(out.startIndex..., in: out),
                 withTemplate: "$1<redacted>"

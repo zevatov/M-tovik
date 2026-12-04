@@ -375,6 +375,100 @@ internal final class TouchPipelineProcessor: @unchecked Sendable {
 public final class AppCoordinator: ObservableObject {
     public static let shared = AppCoordinator()
 
+    private final class ObserverBag {
+        private var entries: [(center: NotificationCenter, token: NSObjectProtocol)] = []
+
+        func add(center: NotificationCenter, token: NSObjectProtocol) {
+            entries.append((center, token))
+        }
+
+        deinit {
+            for entry in entries {
+                entry.center.removeObserver(entry.token)
+            }
+        }
+    }
+
+    internal final class FrameDispatchGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hudAlwaysVisible = false
+        private var lastDispatchedWasIdle = true
+        private var lastVisualDispatchUptime: TimeInterval = 0
+        private var lastHighlightedKeyID: String?
+        private var lastRawWord: String = ""
+        private var lastCandidateCount: Int = 0
+        private var lastFSMState: CornerFSMState = .idle
+        private var lastTouchCount: Int = 0
+
+        func setHUDAlwaysVisible(_ visible: Bool) {
+            lock.lock()
+            hudAlwaysVisible = visible
+            if visible {
+                lastDispatchedWasIdle = false
+            }
+            lock.unlock()
+        }
+
+        func shouldDispatch(_ result: TouchPipelineProcessor.ProcessedResult, now: TimeInterval) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+
+            // Never drop discrete state transitions, taps, swipes, or gesture recordings.
+            if result.recordedGesture != nil || !result.outputs.isEmpty {
+                recordDispatchedLocked(result, now: now)
+                return true
+            }
+            if case .none = result.action {
+                // Continue checking state changes below.
+            } else {
+                recordDispatchedLocked(result, now: now)
+                return true
+            }
+
+            let isIdleQuiet = (result.fsmState == .idle) && !hudAlwaysVisible
+            if isIdleQuiet {
+                if lastDispatchedWasIdle {
+                    return false
+                }
+                lastDispatchedWasIdle = true
+                lastFSMState = .idle
+                lastHighlightedKeyID = nil
+                lastRawWord = ""
+                lastCandidateCount = 0
+                lastTouchCount = 0
+                lastVisualDispatchUptime = now
+                return true
+            }
+
+            // Always dispatch immediately when semantic HUD state changes.
+            if result.fsmState != lastFSMState
+                || result.highlightedKeyID != lastHighlightedKeyID
+                || result.rawCurrentWord != lastRawWord
+                || result.candidates.count != lastCandidateCount
+                || result.activeTouches.count != lastTouchCount {
+                recordDispatchedLocked(result, now: now)
+                return true
+            }
+
+            // Throttle purely visual 120 Hz touch-coordinate refreshes to ~60 Hz.
+            guard now - lastVisualDispatchUptime >= (1.0 / 60.0) else {
+                return false
+            }
+            recordDispatchedLocked(result, now: now)
+            return true
+        }
+
+        private func recordDispatchedLocked(_ result: TouchPipelineProcessor.ProcessedResult, now: TimeInterval) {
+            lastDispatchedWasIdle = (result.fsmState == .idle) && !hudAlwaysVisible
+            lastFSMState = result.fsmState
+            lastHighlightedKeyID = result.highlightedKeyID
+            lastRawWord = result.rawCurrentWord
+            lastCandidateCount = result.candidates.count
+            lastTouchCount = result.activeTouches.count
+            lastVisualDispatchUptime = now
+        }
+    }
+
     @Published public private(set) var isKeyboardModeActive: Bool = false
     @Published public private(set) var lastStatusMessage: String = "Готов (IDLE)"
     @Published public private(set) var lastError: String?
@@ -392,8 +486,12 @@ public final class AppCoordinator: ObservableObject {
     private let hudController: HUDPanelController
     private let enableHUDWindow: Bool
     private let toastHandler: (String, InfoToast.Kind) -> Void
+    private let observerBag = ObserverBag()
+    private let frameDispatchGate = FrameDispatchGate()
     private var cancellables = Set<AnyCancellable>()
     private var isStarted = false
+    private var lastAppliedHUDVisibility: Bool?
+    private var wakeReconnectWorkItem: DispatchWorkItem?
 
     private convenience init() {
         let preferred = SystemLayoutDetector.detectPreferredLanguages().first ?? .en
@@ -475,9 +573,13 @@ public final class AppCoordinator: ObservableObject {
 
         let pipelineRef = pipeline
         let tapRef = eventTap
+        let dispatchGate = frameDispatchGate
         bridge.onFrame = { [weak self] frame in
             let result = pipelineRef.process(frame: frame)
             tapRef.isMouseStripActive = result.isMouseStripActive
+            guard dispatchGate.shouldDispatch(result, now: ProcessInfo.processInfo.systemUptime) else {
+                return
+            }
             DispatchQueue.main.async { [weak self] in
                 self?.applyPipelineResult(result)
             }
@@ -504,11 +606,54 @@ public final class AppCoordinator: ObservableObject {
     }
 
     public func shutdown() {
+        wakeReconnectWorkItem?.cancel()
+        wakeReconnectWorkItem = nil
         exitKeyboardMode(reason: "Завершение работы")
         eventTap.stop()
         bridge.stop()
         actuatorEngine.closeActuator()
         isStarted = false
+    }
+
+    internal func scheduleTrackpadReconnect(reason: String, delay: TimeInterval = 0.6) {
+        guard isStarted else { return }
+        wakeReconnectWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.reconnectTrackpads(reason: reason)
+            }
+        }
+        wakeReconnectWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    public func reconnectTrackpads(reason: String = "Восстановление после сна") {
+        guard isStarted else { return }
+        actuatorEngine.closeActuator()
+        do {
+            try bridge.restart()
+            connectedTrackpads = bridge.connectedDevices
+            if let initial = resolvedInitialTrackpad() {
+                hudState.activeTrackpad = initial
+                hudController.refreshPhysicalSize()
+            }
+            lastError = nil
+            if !isKeyboardModeActive {
+                lastStatusMessage = "Трекпад подключён (IDLE)"
+            }
+            AppLogger.shared.logPipeline(
+                stage: "reconnectTrackpad",
+                action: "restarted",
+                reason: "\(reason) (\(connectedTrackpads.count) device(s))"
+            )
+        } catch {
+            lastError = error.localizedDescription
+            AppLogger.shared.logPipeline(
+                stage: "reconnectTrackpad",
+                code: "bridge_error",
+                reason: "\(reason): \(AppLogger.sanitizedError(error))"
+            )
+        }
     }
 
     public func toggleKeyboardModeManually() {
@@ -614,7 +759,8 @@ public final class AppCoordinator: ObservableObject {
 
         preferences.$showDebugHUDAlways
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
+            .sink { [weak self] always in
+                self?.frameDispatchGate.setHUDAlwaysVisible(always)
                 self?.updateHUDVisibility()
             }
             .store(in: &cancellables)
@@ -755,27 +901,56 @@ public final class AppCoordinator: ObservableObject {
         }
 
         let wsCenter = NSWorkspace.shared.notificationCenter
-        wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.emergencyResetToIdle(reason: "Сон Mac")
+        observerBag.add(
+            center: wsCenter,
+            token: wsCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.emergencyResetToIdle(reason: "Сон Mac")
+                    self?.actuatorEngine.closeActuator()
+                }
             }
-        }
-        wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.emergencyResetToIdle(reason: "Выключение экрана")
+        )
+        observerBag.add(
+            center: wsCenter,
+            token: wsCenter.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.emergencyResetToIdle(reason: "Выключение экрана")
+                }
             }
-        }
-        wsCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.emergencyResetToIdle(reason: "Смена сессии")
+        )
+        observerBag.add(
+            center: wsCenter,
+            token: wsCenter.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.emergencyResetToIdle(reason: "Смена сессии")
+                }
             }
-        }
+        )
+        observerBag.add(
+            center: wsCenter,
+            token: wsCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.scheduleTrackpadReconnect(reason: "Пробуждение Mac")
+                }
+            }
+        )
+        observerBag.add(
+            center: wsCenter,
+            token: wsCenter.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.scheduleTrackpadReconnect(reason: "Возврат в сессию")
+                }
+            }
+        )
 
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.shutdown()
+        observerBag.add(
+            center: NotificationCenter.default,
+            token: NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.shutdown()
+                }
             }
-        }
+        )
     }
 
     private func resolvedInitialTrackpad() -> TrackpadDeviceInfo? {
@@ -824,16 +999,16 @@ public final class AppCoordinator: ObservableObject {
             }
         }
 
-        hudState.fsmState = result.fsmState
-        hudState.activeTouches = result.activeTouches
-        hudState.fingerRoles = result.roles
-        hudState.keyboardLanguage = result.language
-        hudState.keyboardLayer = result.layer
-        hudState.shiftState = result.shiftState
-        hudState.candidates = result.candidates
-        hudState.rawCurrentWord = result.rawCurrentWord
-        hudState.highlightedKeyID = result.highlightedKeyID
-        hudState.activeSwipePoints = result.activeSwipePoints
+        if hudState.fsmState != result.fsmState { hudState.fsmState = result.fsmState }
+        if hudState.activeTouches != result.activeTouches { hudState.activeTouches = result.activeTouches }
+        if hudState.fingerRoles != result.roles { hudState.fingerRoles = result.roles }
+        if hudState.keyboardLanguage != result.language { hudState.keyboardLanguage = result.language }
+        if hudState.keyboardLayer != result.layer { hudState.keyboardLayer = result.layer }
+        if hudState.shiftState != result.shiftState { hudState.shiftState = result.shiftState }
+        if hudState.candidates != result.candidates { hudState.candidates = result.candidates }
+        if hudState.rawCurrentWord != result.rawCurrentWord { hudState.rawCurrentWord = result.rawCurrentWord }
+        if hudState.highlightedKeyID != result.highlightedKeyID { hudState.highlightedKeyID = result.highlightedKeyID }
+        if hudState.activeSwipePoints != result.activeSwipePoints { hudState.activeSwipePoints = result.activeSwipePoints }
         updateHUDVisibility()
     }
 
@@ -922,6 +1097,8 @@ public final class AppCoordinator: ObservableObject {
 
         let shouldShow = isKeyboardModeActive || isArming || preferences.showDebugHUDAlways
         guard enableHUDWindow else { return }
+        guard lastAppliedHUDVisibility != shouldShow else { return }
+        lastAppliedHUDVisibility = shouldShow
         hudController.updateVisibility(shouldShow: shouldShow)
     }
 }

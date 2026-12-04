@@ -54,17 +54,30 @@ public final class MTActuatorEngine: HapticEngineProtocol {
             return false
         }
         let status = fnActuate(actuator, id, unknown1, unknown2, unknown3)
-        return status == 0
+        if status == 0 {
+            return true
+        }
+
+        // Recover once if the actuator handle went stale after sleep/wake.
+        closeActuatorLocked()
+        guard ensureActuatorOpenLocked(), let reopened = self.actuator else {
+            return false
+        }
+        return fnActuate(reopened, id, unknown1, unknown2, unknown3) == 0
     }
 
     public func closeActuator() {
         lock.lock()
         defer { lock.unlock() }
+        closeActuatorLocked()
+    }
+
+    private func closeActuatorLocked() {
         if isOpen, let actuator, let fnClose {
             _ = fnClose(actuator)
         }
         if let actuator {
-            Unmanaged<AnyObject>.fromOpaque(actuator).release()
+            Unmanaged<CFTypeRef>.fromOpaque(actuator).release()
         }
         actuator = nil
         isOpen = false
@@ -79,7 +92,7 @@ public final class MTActuatorEngine: HapticEngineProtocol {
         guard let act = fnCreateFromDeviceID?(deviceID) else { return false }
         let openStatus = fnOpen?(act) ?? -1
         guard openStatus == 0 else {
-            Unmanaged<AnyObject>.fromOpaque(act).release()
+            Unmanaged<CFTypeRef>.fromOpaque(act).release()
             return false
         }
         self.actuator = act
