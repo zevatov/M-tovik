@@ -153,9 +153,9 @@ public struct SettingsView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundColor(Color.brandAmber)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Требуется Универсальный доступ (Accessibility)")
+                Text("Требуется «\(PermissionsManager.accessibilityPermissionTitle())»")
                     .font(.system(size: 12, weight: .semibold))
-                Text("Без него M-tovik не сможет заморозить курсор при вводе с трекпада.")
+                Text(PermissionsManager.accessibilityGuidance())
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
             }

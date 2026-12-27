@@ -3,9 +3,17 @@ import SwiftUI
 import Combine
 
 @MainActor
-public final class AppDelegate: NSObject, NSApplicationDelegate {
+public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private static let baseHandSymbol: NSImage? = {
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        return NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "M-tovik")?
+            .withSymbolConfiguration(config)
+    }()
+
     private var statusItem: NSStatusItem!
     private var popover: NSPopover?
+    private var previousFrontmostApp: NSRunningApplication?
+    private var lastIconState: (isActive: Bool, hasAX: Bool)?
     private var globalClickMonitor: Any?
     nonisolated(unsafe) private var themeObserver: NSObjectProtocol?
     nonisolated(unsafe) private var wakeObserver: NSObjectProtocol?
@@ -65,7 +73,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.updateStatusIcon()
+                self?.updateStatusIcon(force: true)
             }
         }
 
@@ -75,7 +83,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.updateStatusIcon()
+                self?.updateStatusIcon(force: true)
             }
         }
 
@@ -144,7 +152,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func togglePopover() {
         if let popover, popover.isShown {
-            closePopover()
+            closePopover(restorePreviousAppFocus: true)
         } else if let button = statusItem.button {
             showPopover(relativeTo: button)
         }
@@ -153,14 +161,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showPopover(relativeTo button: NSStatusBarButton) {
         closePopover()
 
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            previousFrontmostApp = front
+        }
+
         let pop = NSPopover()
         pop.contentSize = NSSize(width: 300, height: 350)
         pop.behavior = .transient
         pop.animates = true
-        pop.contentViewController = NSHostingController(rootView: MenuBarView())
+        pop.delegate = self
+        pop.contentViewController = NSHostingController(
+            rootView: MenuBarView(onClosePopoverAndRestoreFocus: { [weak self] in
+                self?.closePopover(restorePreviousAppFocus: true)
+            })
+        )
         popover = pop
 
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
 
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
@@ -168,8 +186,28 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func closePopover() {
+    private func closePopover(restorePreviousAppFocus: Bool = false) {
         popover?.performClose(nil)
+        popover = nil
+        if let globalClickMonitor {
+            NSEvent.removeMonitor(globalClickMonitor)
+            self.globalClickMonitor = nil
+        }
+        if restorePreviousAppFocus,
+           let target = previousFrontmostApp,
+           !target.isTerminated {
+            NSApp.yieldActivation(to: target)
+            target.activate()
+            DispatchQueue.main.async {
+                if !target.isTerminated {
+                    NSApp.yieldActivation(to: target)
+                    target.activate()
+                }
+            }
+        }
+    }
+
+    public func popoverDidClose(_ notification: Notification) {
         popover = nil
         if let globalClickMonitor {
             NSEvent.removeMonitor(globalClickMonitor)
@@ -234,31 +272,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func updateStatusIcon() {
+    private func updateStatusIcon(force: Bool = false) {
         guard let button = statusItem?.button else { return }
 
         let isActive = AppCoordinator.shared.isKeyboardModeActive
         let hasAX = PermissionsManager.shared.isAccessibilityGranted
+        if !force, let last = lastIconState, last.isActive == isActive, last.hasAX == hasAX {
+            return
+        }
+        lastIconState = (isActive, hasAX)
 
         let dotColor: NSColor = {
             if !hasAX { return .systemOrange }
             return isActive ? .systemGreen : .systemGray
         }()
 
-        let isDark = (UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark")
-            || (button.window?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-            || (NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-        let baseColor: NSColor = isDark ? .white : NSColor(white: 0.1, alpha: 1.0)
-
-        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [baseColor]))
-        guard let glyph = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "M-tovik")?
-            .withSymbolConfiguration(config) else { return }
+        guard let glyph = Self.baseHandSymbol else { return }
 
         let width: CGFloat = 28
         let height: CGFloat = 18
 
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            // AppKit sets NSAppearance.currentDrawing() per menu bar surface/display,
+            // adapting automatically to macOS 26/27 Liquid Glass without KVO redraw loops.
+            let match = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .vibrantDark, .aqua, .vibrantLight])
+            let isDark = (match == .darkAqua || match == .vibrantDark)
+            let baseColor: NSColor = isDark ? .white : NSColor(white: 0.1, alpha: 1.0)
+
             let glyphRect = NSRect(
                 x: 0,
                 y: (height - glyph.size.height) / 2,
@@ -292,6 +332,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         image.isTemplate = false
         button.image = image
-        button.toolTip = isActive ? "M-tovik: KEYBOARD" : (hasAX ? "M-tovik: IDLE" : "M-tovik: Требуется Accessibility")
+        button.toolTip = isActive
+            ? "M-tovik: KEYBOARD"
+            : (hasAX ? "M-tovik: IDLE" : "M-tovik: Требуется \(PermissionsManager.accessibilityPermissionTitle())")
     }
 }

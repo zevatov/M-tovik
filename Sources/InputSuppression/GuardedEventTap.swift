@@ -51,6 +51,7 @@ public protocol EventTapControlling: AnyObject {
     var isInstalled: Bool { get }
     var isSuppressing: Bool { get set }
     var isMouseStripActive: Bool { get set }
+    var lockedCursorLocation: CGPoint? { get set }
     var onEmergencyKillSwitch: (() -> Void)? { get set }
     var onTapDisabled: ((CGEventType) -> Void)? { get set }
     var onMouseStripLeftButtonChanged: ((Bool) -> Void)? { get set }
@@ -58,6 +59,57 @@ public protocol EventTapControlling: AnyObject {
     func start() throws
     func stop()
     func setSuppressing(_ enabled: Bool)
+    func reassertCursorDisassociationIfSuppressing()
+}
+
+/// Dedicated `.userInteractive` background thread owning a live `CFRunLoop`
+/// so `CGEventTap` callbacks never stall behind Main Thread AppKit/SwiftUI/Metal work.
+private final class EventTapRunLoopThread: Thread {
+    private let readySemaphore = DispatchSemaphore(value: 0)
+    private let stateLock = NSLock()
+    private var _runLoop: CFRunLoop?
+    private var keepAlivePort: Port?
+
+    override func main() {
+        let rl = CFRunLoopGetCurrent()
+        let port = Port()
+        RunLoop.current.add(port, forMode: .common)
+
+        stateLock.lock()
+        _runLoop = rl
+        keepAlivePort = port
+        stateLock.unlock()
+        readySemaphore.signal()
+
+        while !isCancelled {
+            CFRunLoopRunInMode(.defaultMode, 1.0, false)
+        }
+
+        stateLock.lock()
+        if let port = keepAlivePort {
+            RunLoop.current.remove(port, forMode: .common)
+            keepAlivePort = nil
+        }
+        _runLoop = nil
+        stateLock.unlock()
+    }
+
+    func waitForRunLoop() -> CFRunLoop? {
+        readySemaphore.wait()
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _runLoop
+    }
+
+    func stopRunLoop() {
+        cancel()
+        stateLock.lock()
+        let rl = _runLoop
+        stateLock.unlock()
+        if let rl {
+            CFRunLoopStop(rl)
+        }
+    }
 }
 
 /// Safe `CGEventTap` wrapper that suppresses native trackpad pointer/click/scroll
@@ -68,12 +120,15 @@ public final class GuardedEventTap: EventTapControlling {
     public static let escapeKeyCode: Int64 = 53
 
     private let lock = NSLock()
+    private let clickDispatchQueue = DispatchQueue(label: "com.mtovik.tap-clicks", qos: .userInteractive)
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var tapRunLoop: CFRunLoop?
+    private var tapThread: EventTapRunLoopThread?
     private var _isSuppressing: Bool = false
     private var _isMouseStripActive: Bool = false
     private var _isPhysicalLeftButtonDown: Bool = false
+    private var _lockedCursorLocation: CGPoint?
     private var escapeDetector = EmergencyEscapeDetector()
     private var retainedSelfRef: Unmanaged<GuardedEventTap>?
 
@@ -112,6 +167,19 @@ public final class GuardedEventTap: EventTapControlling {
         }
     }
 
+    public var lockedCursorLocation: CGPoint? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return _lockedCursorLocation
+        }
+        set {
+            lock.lock()
+            _lockedCursorLocation = newValue
+            lock.unlock()
+        }
+    }
+
     public var isSuppressing: Bool {
         get {
             lock.lock()
@@ -124,10 +192,20 @@ public final class GuardedEventTap: EventTapControlling {
             if !newValue {
                 _isMouseStripActive = false
                 _isPhysicalLeftButtonDown = false
+                _lockedCursorLocation = nil
                 escapeDetector.reset()
             }
             lock.unlock()
             CGAssociateMouseAndMouseCursorPosition(newValue ? boolean_t(0) : boolean_t(1))
+        }
+    }
+
+    public func reassertCursorDisassociationIfSuppressing() {
+        lock.lock()
+        let active = _isSuppressing
+        lock.unlock()
+        if active {
+            CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
         }
     }
 
@@ -143,21 +221,28 @@ public final class GuardedEventTap: EventTapControlling {
 
         // Prefer HID-level tap so physical trackpad events are intercepted before
         // WindowServer dispatches them; fall back to session tap if needed.
-        let createdTap = CGEvent.tapCreate(
+        var tapTier = "cghidEventTap"
+        let createdTap: CFMachPort?
+        if let hidTap = CGEvent.tapCreate(
             tap: .cghidEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: mask,
             callback: Self.tapCallback,
             userInfo: selfRef.toOpaque()
-        ) ?? CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: Self.tapCallback,
-            userInfo: selfRef.toOpaque()
-        )
+        ) {
+            createdTap = hidTap
+        } else {
+            tapTier = "cgSessionEventTap"
+            createdTap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: .defaultTap,
+                eventsOfInterest: mask,
+                callback: Self.tapCallback,
+                userInfo: selfRef.toOpaque()
+            )
+        }
 
         guard let tap = createdTap else {
             selfRef.release()
@@ -166,15 +251,30 @@ public final class GuardedEventTap: EventTapControlling {
         }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        let runLoop = CFRunLoopGetMain()
+        let thread = EventTapRunLoopThread()
+        thread.name = "com.mtovik.event-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+
+        guard let runLoop = thread.waitForRunLoop() else {
+            thread.stopRunLoop()
+            CFMachPortInvalidate(tap)
+            selfRef.release()
+            lock.unlock()
+            throw GuardedEventTapError.tapCreationFailed
+        }
+
         CFRunLoopAddSource(runLoop, source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        CFRunLoopWakeUp(runLoop)
 
         self.eventTap = tap
         self.runLoopSource = source
         self.tapRunLoop = runLoop
+        self.tapThread = thread
         self.retainedSelfRef = selfRef
         lock.unlock()
+        AppLogger.shared.logPipeline(stage: "eventTap", action: "started", reason: tapTier)
     }
 
     public func stop() {
@@ -190,20 +290,37 @@ public final class GuardedEventTap: EventTapControlling {
             return
         }
 
-        CGEvent.tapEnable(tap: tap, enable: false)
-        if let source = runLoopSource, let runLoop = tapRunLoop {
-            CFRunLoopRemoveSource(runLoop, source, .commonModes)
-        }
-        CFMachPortInvalidate(tap)
+        let source = runLoopSource
+        let runLoop = tapRunLoop
+        let thread = tapThread
+        let ref = retainedSelfRef
 
         eventTap = nil
         runLoopSource = nil
         tapRunLoop = nil
-        let ref = retainedSelfRef
+        tapThread = nil
         retainedSelfRef = nil
         lock.unlock()
 
-        ref?.release()
+        // Immediately disable delivery on the calling thread, then remove/invalidate
+        // on the tap thread's run loop so no in-flight callback can race ref release.
+        CGEvent.tapEnable(tap: tap, enable: false)
+
+        if let runLoop {
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue) {
+                if let source {
+                    CFRunLoopRemoveSource(runLoop, source, .commonModes)
+                }
+                CFMachPortInvalidate(tap)
+                ref?.release()
+                thread?.stopRunLoop()
+            }
+            CFRunLoopWakeUp(runLoop)
+        } else {
+            CFMachPortInvalidate(tap)
+            ref?.release()
+            thread?.stopRunLoop()
+        }
     }
 
     public func setSuppressing(_ enabled: Bool) {
@@ -231,12 +348,23 @@ public final class GuardedEventTap: EventTapControlling {
 
         var mask: CGEventMask = 0
         for type in suppressedTypes {
-            mask |= (1 << type.rawValue)
+            mask |= (CGEventMask(1) << CGEventMask(type.rawValue))
         }
-        // Suppress trackpad system gestures (gesture=29, magnify=30, swipe=31) while active.
-        mask |= (1 << UInt32(NSEvent.EventType.gesture.rawValue))
-        mask |= (1 << UInt32(NSEvent.EventType.magnify.rawValue))
-        mask |= (1 << UInt32(NSEvent.EventType.swipe.rawValue))
+        // Suppress trackpad system gestures & Force Touch (rotate, gesture, magnify, swipe, smartMagnify, quickLook, pressure) while active.
+        let gestureRawValues: [UInt] = [
+            NSEvent.EventType.rotate.rawValue,
+            NSEvent.EventType.beginGesture.rawValue,
+            NSEvent.EventType.endGesture.rawValue,
+            NSEvent.EventType.gesture.rawValue,
+            NSEvent.EventType.magnify.rawValue,
+            NSEvent.EventType.swipe.rawValue,
+            NSEvent.EventType.smartMagnify.rawValue,
+            NSEvent.EventType.quickLook.rawValue,
+            NSEvent.EventType.pressure.rawValue
+        ]
+        for raw in gestureRawValues {
+            mask |= (CGEventMask(1) << CGEventMask(raw))
+        }
         return mask
     }
 
@@ -296,6 +424,7 @@ public final class GuardedEventTap: EventTapControlling {
         let suppressing = _isSuppressing
         let mouseStripActive = _isMouseStripActive
         let physicalDown = _isPhysicalLeftButtonDown
+        let lockedPoint = _lockedCursorLocation
         let leftClickHandler = onMouseStripLeftButtonChanged
         let rightClickHandler = onMouseStripRightClick
         lock.unlock()
@@ -305,21 +434,45 @@ public final class GuardedEventTap: EventTapControlling {
                 lock.lock()
                 _isPhysicalLeftButtonDown = true
                 lock.unlock()
-                leftClickHandler?(true)
+                if let leftClickHandler {
+                    clickDispatchQueue.async { leftClickHandler(true) }
+                }
                 return nil
             }
             if type == .leftMouseUp && (mouseStripActive || physicalDown) {
                 lock.lock()
                 _isPhysicalLeftButtonDown = false
                 lock.unlock()
-                leftClickHandler?(false)
+                if let leftClickHandler {
+                    clickDispatchQueue.async { leftClickHandler(false) }
+                }
                 return nil
             }
             if type == .rightMouseDown && mouseStripActive {
-                rightClickHandler?()
+                if let rightClickHandler {
+                    clickDispatchQueue.async { rightClickHandler() }
+                }
                 return nil
             }
             if Self.shouldSuppress(eventType: type) {
+                // On macOS, CGAssociateMouseAndMouseCursorPosition(0) can be ignored or
+                // reset when another app is frontmost; if a hardware move/drag nudged the cursor,
+                // immediately snap it back to the last intentional (upper-strip) cursor location.
+                if (type == .mouseMoved
+                    || type == .leftMouseDragged
+                    || type == .rightMouseDragged
+                    || type == .otherMouseDragged
+                    || type == .leftMouseDown
+                    || type == .leftMouseUp
+                    || type == .rightMouseDown
+                    || type == .rightMouseUp),
+                   let lockedPoint {
+                    let loc = event.location
+                    if abs(loc.x - lockedPoint.x) > 0.01 || abs(loc.y - lockedPoint.y) > 0.01 {
+                        CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
+                        CGWarpMouseCursorPosition(lockedPoint)
+                    }
+                }
                 return nil
             }
         }
@@ -342,10 +495,16 @@ public final class GuardedEventTap: EventTapControlling {
              .scrollWheel:
             return true
         default:
-            let raw = eventType.rawValue
-            return raw == UInt32(NSEvent.EventType.gesture.rawValue)
-                || raw == UInt32(NSEvent.EventType.magnify.rawValue)
-                || raw == UInt32(NSEvent.EventType.swipe.rawValue)
+            let raw = UInt(eventType.rawValue)
+            return raw == NSEvent.EventType.rotate.rawValue
+                || raw == NSEvent.EventType.beginGesture.rawValue
+                || raw == NSEvent.EventType.endGesture.rawValue
+                || raw == NSEvent.EventType.gesture.rawValue
+                || raw == NSEvent.EventType.magnify.rawValue
+                || raw == NSEvent.EventType.swipe.rawValue
+                || raw == NSEvent.EventType.smartMagnify.rawValue
+                || raw == NSEvent.EventType.quickLook.rawValue
+                || raw == NSEvent.EventType.pressure.rawValue
         }
     }
 }

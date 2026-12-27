@@ -17,7 +17,7 @@ public final class WindowManager: ObservableObject {
         if let window = settingsWindow {
             window.orderFrontRegardless()
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
@@ -37,7 +37,7 @@ public final class WindowManager: ObservableObject {
 
         self.settingsWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
 
         NotificationCenter.default.addObserver(
             self,
@@ -59,25 +59,25 @@ public final class WindowManager: ObservableObject {
     public func showOnboarding() {
         if let window = onboardingWindow {
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
         let hostingView = NSHostingView(rootView: OnboardingView())
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 290),
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 310),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        window.title = "Универсальный доступ"
+        window.title = PermissionsManager.accessibilityPermissionTitle()
         window.contentView = hostingView
         window.center()
         window.isReleasedWhenClosed = false
 
         self.onboardingWindow = window
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
 
         NotificationCenter.default.addObserver(
             self,
@@ -123,6 +123,8 @@ public final class WindowManager: ObservableObject {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.level = .floating
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.contentView = hostingView

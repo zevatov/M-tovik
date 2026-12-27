@@ -6,6 +6,7 @@ private final class MockEventTap: EventTapControlling {
     var isInstalled: Bool = false
     var isSuppressing: Bool = false
     var isMouseStripActive: Bool = false
+    var lockedCursorLocation: CGPoint?
     var onEmergencyKillSwitch: (() -> Void)?
     var onTapDisabled: ((CGEventType) -> Void)?
     var onMouseStripLeftButtonChanged: ((Bool) -> Void)?
@@ -26,16 +27,20 @@ private final class MockEventTap: EventTapControlling {
         stopCalls += 1
         isInstalled = false
         isSuppressing = false
+        lockedCursorLocation = nil
     }
 
     func setSuppressing(_ enabled: Bool) {
         suppressHistory.append(enabled)
         isSuppressing = enabled
     }
+
+    func reassertCursorDisassociationIfSuppressing() {}
 }
 
 private final class MockPointerInjector: PointerInjecting {
     var isLeftButtonDown: Bool = false
+    var onCursorPositionChanged: ((CGPoint) -> Void)?
     var cursorLocation: CGPoint? = CGPoint(x: 500, y: 400)
     var movedDeltas: [(dx: Double, dy: Double)] = []
     var leftClicks = 0
@@ -45,11 +50,16 @@ private final class MockPointerInjector: PointerInjecting {
     var warpedPoints: [CGPoint] = []
 
     func currentCursorLocation() -> CGPoint? { cursorLocation }
-    func syncCursorFromSystem() {}
+    func syncCursorFromSystem() {
+        if let cursorLocation {
+            onCursorPositionChanged?(cursorLocation)
+        }
+    }
 
     func warpCursor(to point: CGPoint) {
         cursorLocation = point
         warpedPoints.append(point)
+        onCursorPositionChanged?(point)
     }
 
     func movePointer(dx: Double, dy: Double) {
@@ -178,6 +188,7 @@ final class AppCoordinatorAndPipelineTests: XCTestCase {
 
         XCTAssertFalse(coordinator.isKeyboardModeActive)
         XCTAssertFalse(eventTap.isSuppressing)
+        XCTAssertFalse(eventTap.isInstalled)
         XCTAssertNil(coordinator.hudState.statusBanner)
         XCTAssertFalse(pointer.isLeftButtonDown)
         XCTAssertGreaterThan(pointer.releaseCalls, 0)
@@ -187,6 +198,7 @@ final class AppCoordinatorAndPipelineTests: XCTestCase {
         permissions.isSecureEventInputEnabled = false
         coordinator.toggleKeyboardModeManually()
         XCTAssertTrue(coordinator.isKeyboardModeActive)
+        XCTAssertTrue(eventTap.isInstalled)
         XCTAssertNil(coordinator.hudState.statusBanner)
 
         permissions.isAccessibilityGranted = false
@@ -195,7 +207,51 @@ final class AppCoordinatorAndPipelineTests: XCTestCase {
 
         XCTAssertFalse(coordinator.isKeyboardModeActive)
         XCTAssertFalse(eventTap.isSuppressing)
+        XCTAssertFalse(eventTap.isInstalled)
         XCTAssertTrue(toasts.contains { $0.1 == .warning && $0.0.contains("Accessibility") })
+    }
+
+    @MainActor
+    func testExitKeyboardModeTearsDownEventTapInIdleAndRestartsOnReentry() {
+        let suiteName = "mtovik-coord-idle-tap-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let permissions = MockPermissionsChecker()
+        permissions.isAccessibilityGranted = true
+        let eventTap = MockEventTap()
+
+        let coordinator = AppCoordinator(
+            permissionsManager: permissions,
+            preferences: AppPreferences(defaults: defaults),
+            statistics: StatisticsManager(defaults: defaults),
+            eventTap: eventTap,
+            pointerInjector: MockPointerInjector(),
+            textInjector: MockTextInjector(),
+            enableHUDWindow: false
+        )
+
+        coordinator.toggleKeyboardModeManually()
+        XCTAssertTrue(coordinator.isKeyboardModeActive)
+        XCTAssertTrue(eventTap.isInstalled)
+        XCTAssertEqual(eventTap.startCalls, 1)
+        XCTAssertEqual(eventTap.stopCalls, 0)
+
+        coordinator.toggleKeyboardModeManually()
+        XCTAssertFalse(coordinator.isKeyboardModeActive)
+        XCTAssertFalse(eventTap.isInstalled)
+        XCTAssertFalse(eventTap.isSuppressing)
+        XCTAssertEqual(eventTap.stopCalls, 1)
+
+        coordinator.toggleKeyboardModeManually()
+        XCTAssertTrue(coordinator.isKeyboardModeActive)
+        XCTAssertTrue(eventTap.isInstalled)
+        XCTAssertEqual(eventTap.startCalls, 2)
+
+        coordinator.closeHUDOnly()
+        XCTAssertFalse(coordinator.isKeyboardModeActive)
+        XCTAssertFalse(eventTap.isInstalled)
+        XCTAssertEqual(eventTap.stopCalls, 2)
     }
 
     @MainActor

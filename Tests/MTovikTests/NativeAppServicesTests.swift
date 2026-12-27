@@ -1,4 +1,5 @@
 import XCTest
+import ApplicationServices
 import ServiceManagement
 @testable import MTovik
 
@@ -295,5 +296,83 @@ final class NativeAppServicesTests: XCTestCase {
         manager.requestAccessibility()
         XCTAssertEqual(probe.promptCalls, [true])
         XCTAssertTrue(defaults.bool(forKey: "MTovikHasPromptedAccessibility"))
+    }
+
+    func testPermissionsManagerAdaptsLabelsAndURLsForMacOS27_3() {
+        let sequoia = OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)
+        let tahoe = OperatingSystemVersion(majorVersion: 26, minorVersion: 4, patchVersion: 0)
+        let macOS27_2 = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 1)
+        let macOS27_3 = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0)
+        let macOS27_3_1 = OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1)
+        let macOS28 = OperatingSystemVersion(majorVersion: 28, minorVersion: 0, patchVersion: 0)
+
+        XCTAssertFalse(PermissionsManager.isSystemProtectionOverrideOS(version: sequoia))
+        XCTAssertFalse(PermissionsManager.isSystemProtectionOverrideOS(version: tahoe))
+        XCTAssertFalse(PermissionsManager.isSystemProtectionOverrideOS(version: macOS27_2))
+        XCTAssertTrue(PermissionsManager.isSystemProtectionOverrideOS(version: macOS27_3))
+        XCTAssertTrue(PermissionsManager.isSystemProtectionOverrideOS(version: macOS27_3_1))
+        XCTAssertTrue(PermissionsManager.isSystemProtectionOverrideOS(version: macOS28))
+
+        XCTAssertEqual(PermissionsManager.accessibilityPermissionTitle(for: sequoia), "Универсальный доступ")
+        XCTAssertEqual(PermissionsManager.accessibilityShortLabel(for: sequoia), "Accessibility")
+
+        XCTAssertEqual(
+            PermissionsManager.accessibilityPermissionTitle(for: macOS27_3),
+            "Обход защиты системы и приложений"
+        )
+        XCTAssertEqual(PermissionsManager.accessibilityShortLabel(for: macOS27_3), "Обход защиты")
+        XCTAssertTrue(
+            PermissionsManager.accessibilityGuidance(for: macOS27_3)
+                .contains("Управление Mac и всеми приложениями")
+        )
+
+        XCTAssertEqual(
+            PermissionsManager.accessibilitySettingsURL.absoluteString,
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+        )
+        XCTAssertEqual(
+            PermissionsManager.inputMonitoringSettingsURL.absoluteString,
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ListenEvent"
+        )
+    }
+
+    func testLiveAccessibilityTrustProbeBuildsOptionsForCurrentOS() {
+        let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue()
+
+        let baseOptions = LiveAccessibilityTrustProbe.trustedCheckOptions(
+            prompt: false,
+            includeAllAppsTarget: false
+        )
+        XCTAssertEqual(baseOptions.count, 1)
+        XCTAssertEqual(baseOptions[promptKey] as? Bool, false)
+
+        let liveOptions = LiveAccessibilityTrustProbe.trustedCheckOptions(prompt: true)
+        XCTAssertEqual(liveOptions[promptKey] as? Bool, true)
+        if PermissionsManager.isSystemProtectionOverrideOS() {
+            XCTAssertEqual(
+                liveOptions.count,
+                2,
+                "On macOS 27.3+, AXIsProcessTrustedWithOptions must include kAXTrustedCheckOptionTargetBundleIdentifier = kAXTrustedCheckTargetAllApplications"
+            )
+        } else {
+            XCTAssertEqual(liveOptions.count, 1)
+        }
+    }
+
+    @MainActor
+    func testHUDPanelsStayNonActivatingAndVisibleOnDeactivate() {
+        let state = HUDState()
+        let controller = HUDPanelController(hudState: state)
+        controller.show()
+        defer { controller.hide() }
+
+        let panels = controller.managedPanels
+        XCTAssertEqual(panels.count, 3)
+        for panel in panels {
+            XCTAssertFalse(panel.canBecomeKey, "HUD panels must never steal key focus")
+            XCTAssertFalse(panel.canBecomeMain, "HUD panels must never become main window")
+            XCTAssertFalse(panel.hidesOnDeactivate, "HUD panels must stay visible when returning focus to the user's app")
+            XCTAssertTrue(panel.isFloatingPanel)
+        }
     }
 }

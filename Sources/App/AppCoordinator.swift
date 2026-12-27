@@ -526,6 +526,9 @@ public final class AppCoordinator: ObservableObject {
         self.eventTap = eventTap
         self.enableHUDWindow = enableHUDWindow
         self.toastHandler = toastHandler
+        pointerInjector.onCursorPositionChanged = { [weak eventTap] point in
+            eventTap?.lockedCursorLocation = point
+        }
         self.pipeline = TouchPipelineProcessor(
             initialLanguage: initialLanguage,
             pointerInjector: pointerInjector,
@@ -853,11 +856,12 @@ public final class AppCoordinator: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let wasActive = self.isKeyboardModeActive
+                let permissionTitle = PermissionsManager.accessibilityPermissionTitle()
                 self.emergencyResetToIdle(reason: "Accessibility отозван", notifyUser: false)
                 self.toastHandler(
                     wasActive
-                        ? "Доступ Accessibility отключён — режим клавиатуры остановлен"
-                        : "Доступ Универсального доступа отключён",
+                        ? "Доступ Accessibility («\(permissionTitle)») отключён — режим клавиатуры остановлен"
+                        : "Доступ «\(permissionTitle)» отключён",
                     .warning
                 )
             }
@@ -865,7 +869,8 @@ public final class AppCoordinator: ObservableObject {
 
         permissionsManager.onAccessibilityRestored = { [weak self] in
             Task { @MainActor [weak self] in
-                self?.toastHandler("Доступ Универсального доступа восстановлен", .success)
+                let permissionTitle = PermissionsManager.accessibilityPermissionTitle()
+                self?.toastHandler("Доступ «\(permissionTitle)» восстановлен", .success)
             }
         }
 
@@ -942,6 +947,15 @@ public final class AppCoordinator: ObservableObject {
                 }
             }
         )
+        observerBag.add(
+            center: wsCenter,
+            token: wsCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isKeyboardModeActive else { return }
+                    self.eventTap.reassertCursorDisassociationIfSuppressing()
+                }
+            }
+        )
 
         observerBag.add(
             center: NotificationCenter.default,
@@ -1014,19 +1028,25 @@ public final class AppCoordinator: ObservableObject {
 
     internal func enterKeyboardMode(restoreCursorTo savedPoint: CGPoint?, reason: String) {
         permissionsManager.refreshPermissions()
+        let permissionTitle = PermissionsManager.accessibilityPermissionTitle()
         guard permissionsManager.isAccessibilityGranted else {
             pipeline.forceResetToIdle()
             isKeyboardModeActive = false
-            lastStatusMessage = "Нужен доступ Accessibility!"
-            lastError = "Разрешите Accessibility в Системных настройках для блокировки курсора."
+            lastStatusMessage = "Нужен доступ!"
+            lastError = "Разрешите «\(permissionTitle)» в Системных настройках для блокировки курсора."
             AppLogger.shared.logPipeline(stage: "enterKeyboard", code: "ax_denied", reason: reason)
-            toastHandler("Нужен доступ Accessibility в Системных настройках", .warning)
+            toastHandler("Нужен доступ «\(permissionTitle)» в Системных настройках", .warning)
             permissionsManager.requestAccessibility()
             updateHUDVisibility()
             return
         }
 
         do {
+            if let savedPoint {
+                eventTap.lockedCursorLocation = savedPoint
+            } else {
+                pipeline.syncCursorFromSystem()
+            }
             if !eventTap.isInstalled {
                 try eventTap.start()
             }
@@ -1056,12 +1076,15 @@ public final class AppCoordinator: ObservableObject {
         } catch {
             pipeline.forceResetToIdle()
             eventTap.setSuppressing(false)
+            if eventTap.isInstalled {
+                eventTap.stop()
+            }
             isKeyboardModeActive = false
             hudState.statusBanner = nil
             lastError = error.localizedDescription
             lastStatusMessage = "Ошибка CGEventTap"
             AppLogger.shared.logPipeline(stage: "enterKeyboard", code: "event_tap_error", reason: AppLogger.sanitizedError(error))
-            toastHandler("Ошибка запуска CGEventTap — проверьте Accessibility", .warning)
+            toastHandler("Ошибка запуска CGEventTap — проверьте «\(permissionTitle)»", .warning)
             updateHUDVisibility()
         }
     }
@@ -1069,6 +1092,11 @@ public final class AppCoordinator: ObservableObject {
     internal func exitKeyboardMode(reason: String) {
         pipeline.releaseMouseButtonsIfNeeded()
         eventTap.setSuppressing(false)
+        // Tear down the HID event tap in IDLE so macOS 27.3+ does not keep the
+        // System & App Protection Override Live Activity indicator lit while idle.
+        if eventTap.isInstalled {
+            eventTap.stop()
+        }
         pipeline.forceResetToIdle()
         if isKeyboardModeActive {
             actuatorEngine.trigger(.modeExited)

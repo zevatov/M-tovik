@@ -10,7 +10,7 @@
 | Граница | Назначение |
 |---|---|
 | `MultitouchSupport.framework` | Чтение 120 Гц координат касаний со встроенного трекпада и Magic Trackpad (требует отсутствия App Sandbox). |
-| Accessibility (`CGEventTap`) | Подавление системного курсора/скролла в режиме клавиатуры, `CGAssociateMouseAndMouseCursorPosition`, прямой Unicode-ввод через `CGEventKeyboardSetUnicodeString`. |
+| Accessibility / Обход защиты (`CGEventTap`) | Подавление системного курсора/скролла в режиме клавиатуры, `CGAssociateMouseAndMouseCursorPosition`, прямой Unicode-ввод через `CGEventKeyboardSetUnicodeString`. На macOS 27.3+ проверяется полный доступ ко всем приложениям (`kAXTrustedCheckTargetAllApplications`); при выходе в `IDLE` `CGEventTap` полностью останавливается. |
 | Carbon `IsSecureEventInputEnabled()` | Обнаружение активного Secure Input (поля паролей, Terminal Secure Keyboard Entry) с предупреждением в HUD и тосте о системных ограничениях ввода. |
 | Буфер обмена (`NSPasteboard`) | **Не используется** при вводе или коррекции текста. |
 | Сеть | Только один `GET releases/latest` при открытии настроек ([`UpdateChecker.swift`](Sources/Services/UpdateChecker.swift)). |
@@ -21,4 +21,4 @@
 
 ## 4. Подпись и дистрибуция
 - Сборки подписываются сертификатом `Apple Development` (Team ID `3ZMM724J2P`, Hardened Runtime в Release-конфигурации).
-- Notarization не выполняется; при переносе DMG на другой Mac может потребоваться `ПКМ → Открыть`.
+- Notarization не выполняется; при переносе DMG на другой Mac для первого запуска используйте *Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть»*.

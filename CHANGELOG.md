@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-27
+
+### Added
+- **Поддержка новой модели разрешений macOS 27.3 (`PermissionsManager`)**: на macOS 27.3+ проверка и запрос `AXIsProcessTrustedWithOptions` передают `kAXTrustedCheckOptionTargetBundleIdentifier = kAXTrustedCheckTargetAllApplications` (динамически загружаются из `HIServices` для совместимости сборки на macOS 15–27.3), исключая ложный статус «Готово» при выдаче доступа только отдельным приложениям.
+- **Адаптивные названия и подсказки прав под версию macOS (`OnboardingView`, `SettingsView`, `MenuBarView`, `WindowManager`, `AppCoordinator`)**: на macOS 27.3+ интерфейс направляет в раздел **«Обход защиты системы и приложений»** (*Управление Mac и всеми приложениями*), сохраняя прежнее название **«Универсальный доступ»** на macOS 15–27.2.
+- **Новые юнит-тесты (68/68 passed)**: проверки адаптации прав/URL под macOS 27.3+, формирования опций `AXIsProcessTrustedWithOptions`, остановки `CGEventTap` при переходе в `IDLE` и сохранения видимости/неактивируемости HUD-панелей (`hidesOnDeactivate == false`).
+
+### Changed
+- **Выделенный поток для `CGEventTap` и полная остановка в `IDLE` (`GuardedEventTap`, `AppCoordinator`)**: `CGEventTap` перенесён с `Main Thread` на выделенный `.userInteractive`-поток с собственным `CFRunLoop` и асинхронной обработкой кликов полосы мыши, а также подавляет Force Touch / QuickLook / жесты трекпада — исключая таймауты и пропуск кликов/движения курсора в зоне клавиатуры. При выходе в `IDLE` tap полностью останавливается, не удерживая системный индикатор активности macOS 27.3.
+- **Прозрачная строка меню Liquid Glass и возврат фокуса (`AppDelegate`, `MenuBarView`, `HUDPanelController`, `WindowManager`)**: контраст иконки статус-бара вычисляется напрямую через `NSAppearance.currentDrawing()` внутри рендера `NSImage` с кэшированием состояния (0% CPU в простое); включение режима клавиатуры из поповера строки меню закрывает поповер и кооперативно возвращает фокус в предыдущее окно (`NSApp.yieldActivation(to:)` + `activate()`), а плавающие HUD-панели и тосты настроены с `hidesOnDeactivate = false`, чтобы не скрываться при возврате фокуса.
+- **Современные URL Системных настроек и API активации (`PermissionsManager`, `AppDelegate`, `WindowManager`)**: переход на `com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility` / `?Privacy_ListenEvent` (с fallback на legacy URL) и замена устаревающего `NSApp.activate(ignoringOtherApps: true)` на `NSApp.activate()`.
+- **Документация (`README.md`, `SECURITY.md`, `docs/SETTINGS_GUIDE.md`, `docs/manual-testing-checklist.md`)**: обновлены поддерживаемые версии (**macOS 15.0 – 27.3+**), инструкции по правам macOS 27.3 и актуальный порядок первого запуска через *Конфиденциальность и безопасность → Всё равно открыть*.
+
+### Fixed
+- **Безопасность CoreFoundation (`PermissionsManager`)**: исправлен лишний `takeRetainedValue()` на глобальной константе `kAXTrustedCheckOptionPrompt` → `takeUnretainedValue()`.
+
 ## [1.0.3] — 2026-12-04
 
 ### Fixed

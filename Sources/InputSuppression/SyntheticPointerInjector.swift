@@ -48,6 +48,7 @@ public struct PointerAccumulator: Sendable {
 /// Protocol seam around pointer/mouse synthesis for headless pipeline tests.
 public protocol PointerInjecting: AnyObject {
     var isLeftButtonDown: Bool { get }
+    var onCursorPositionChanged: ((CGPoint) -> Void)? { get set }
     func currentCursorLocation() -> CGPoint?
     func syncCursorFromSystem()
     func warpCursor(to point: CGPoint)
@@ -69,6 +70,8 @@ public final class SyntheticPointerInjector: PointerInjecting {
     private var lastClickTimestamp: TimeInterval = -.infinity
     private var lastClickLocation: CGPoint = .zero
     private var consecutiveClickCount: Int64 = 1
+
+    public var onCursorPositionChanged: ((CGPoint) -> Void)?
 
     public init() {
         let source = CGEventSource(stateID: .hidSystemState)
@@ -92,9 +95,13 @@ public final class SyntheticPointerInjector: PointerInjecting {
         lock.lock()
         accumulator.sync(to: systemLoc, at: now)
         lock.unlock()
+        if let systemLoc {
+            onCursorPositionChanged?(systemLoc)
+        }
     }
 
     public func warpCursor(to point: CGPoint) {
+        onCursorPositionChanged?(point)
         CGWarpMouseCursorPosition(point)
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
@@ -117,9 +124,8 @@ public final class SyntheticPointerInjector: PointerInjecting {
         let dragging = _isLeftButtonDown
         lock.unlock()
 
-        // Move the hardware cursor sprite directly (required while physical trackpad
-        // is disassociated via CGAssociateMouseAndMouseCursorPosition(false)),
-        // then post a tagged mouseMoved or leftMouseDragged event.
+        // Update locked cursor target BEFORE warping so GuardedEventTap never fights our own move.
+        onCursorPositionChanged?(step.to)
         CGWarpMouseCursorPosition(step.to)
 
         let eventType: CGEventType = dragging ? .leftMouseDragged : .mouseMoved

@@ -7,8 +7,19 @@ public struct MenuBarView: View {
     @ObservedObject private var coordinator = AppCoordinator.shared
     @ObservedObject private var permissions = PermissionsManager.shared
     @ObservedObject private var prefs = AppPreferences.shared
+    private let onClosePopoverAndRestoreFocus: (() -> Void)?
 
-    public init() {}
+    public init(onClosePopoverAndRestoreFocus: (() -> Void)? = nil) {
+        self.onClosePopoverAndRestoreFocus = onClosePopoverAndRestoreFocus
+    }
+
+    private func toggleKeyboardFromMenu() {
+        let entering = !coordinator.isKeyboardModeActive
+        if entering {
+            onClosePopoverAndRestoreFocus?()
+        }
+        coordinator.toggleKeyboardModeManually()
+    }
 
     private var statusDotColor: Color {
         if !permissions.isAccessibilityGranted {
@@ -87,7 +98,7 @@ public struct MenuBarView: View {
 
                 HStack(spacing: 6) {
                     Button {
-                        coordinator.toggleKeyboardModeManually()
+                        toggleKeyboardFromMenu()
                     } label: {
                         Image(systemName: coordinator.isKeyboardModeActive ? "stop.fill" : "play.fill")
                             .font(.system(size: 11, weight: .bold))
@@ -204,7 +215,7 @@ public struct MenuBarView: View {
                 if !permissions.isAccessibilityGranted {
                     Divider()
                     HStack {
-                        Label("Accessibility", systemImage: "exclamationmark.triangle.fill")
+                        Label(PermissionsManager.accessibilityShortLabel(), systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
                             .foregroundColor(Color.brandAmber)
                         Spacer()
@@ -225,7 +236,7 @@ public struct MenuBarView: View {
             // Footer 50/50 actions
             HStack(spacing: 8) {
                 Button {
-                    coordinator.toggleKeyboardModeManually()
+                    toggleKeyboardFromMenu()
                 } label: {
                     Label(coordinator.isKeyboardModeActive ? "Скрыть HUD" : "Клавиатура", systemImage: "keyboard")
                         .font(.system(size: 11, weight: .medium))

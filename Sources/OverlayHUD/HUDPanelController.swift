@@ -74,6 +74,10 @@ public final class HUDPanelController {
     public var onCloseHUDRequested: (() -> Void)?
     public var onCustomSizeCommitted: ((CGSize) -> Void)?
 
+    internal var managedPanels: [NSPanel] {
+        [panel, closeButtonPanel, resizeHandlePanel].compactMap { $0 }
+    }
+
     public init(hudState: HUDState) {
         self.hudState = hudState
         self.screenParametersObserver = NotificationCenter.default.addObserver(
@@ -162,6 +166,8 @@ public final class HUDPanelController {
         mainPanel.backgroundColor = .clear
         mainPanel.hasShadow = true
         mainPanel.level = .floating
+        mainPanel.isFloatingPanel = true
+        mainPanel.hidesOnDeactivate = false
         mainPanel.ignoresMouseEvents = true
         mainPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         mainPanel.contentView = hostingView
@@ -182,6 +188,8 @@ public final class HUDPanelController {
         closePanel.backgroundColor = .clear
         closePanel.hasShadow = false
         closePanel.level = .floating
+        closePanel.isFloatingPanel = true
+        closePanel.hidesOnDeactivate = false
         closePanel.ignoresMouseEvents = false
         closePanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         closePanel.contentView = closeHosting
@@ -206,6 +214,8 @@ public final class HUDPanelController {
         resizePanel.backgroundColor = .clear
         resizePanel.hasShadow = false
         resizePanel.level = .floating
+        resizePanel.isFloatingPanel = true
+        resizePanel.hidesOnDeactivate = false
         resizePanel.ignoresMouseEvents = false
         resizePanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         resizePanel.contentView = gripView

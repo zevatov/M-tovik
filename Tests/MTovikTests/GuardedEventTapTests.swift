@@ -33,6 +33,12 @@ final class GuardedEventTapTests: XCTestCase {
         XCTAssertTrue(GuardedEventTap.shouldSuppress(eventType: .rightMouseDown))
         XCTAssertTrue(GuardedEventTap.shouldSuppress(eventType: .leftMouseDragged))
         XCTAssertTrue(GuardedEventTap.shouldSuppress(eventType: .scrollWheel))
+        if let pressureType = CGEventType(rawValue: UInt32(NSEvent.EventType.pressure.rawValue)) {
+            XCTAssertTrue(GuardedEventTap.shouldSuppress(eventType: pressureType))
+        }
+        if let quickLookType = CGEventType(rawValue: UInt32(NSEvent.EventType.quickLook.rawValue)) {
+            XCTAssertTrue(GuardedEventTap.shouldSuppress(eventType: quickLookType))
+        }
 
         XCTAssertFalse(GuardedEventTap.shouldSuppress(eventType: .keyDown))
         XCTAssertFalse(GuardedEventTap.shouldSuppress(eventType: .keyUp))

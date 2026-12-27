@@ -4,12 +4,12 @@
 
 **Нативная утилита для macOS, превращающая трекпад MacBook или Magic Trackpad в бесшумную виртуальную клавиатуру QWERTY / ЙЦУКЕН и Split-Zone мышь**
 
-[![macOS 15+](https://img.shields.io/badge/macOS-15.0%2B%20(Sequoia)-black?style=for-the-badge&logo=apple&logoColor=white)](https://apple.com/macos)
+[![macOS 15–27.3](https://img.shields.io/badge/macOS-15.0%E2%80%9327.3-black?style=for-the-badge&logo=apple&logoColor=white)](https://apple.com/macos)
 [![Swift 5.9](https://img.shields.io/badge/Swift-5.9-F05138?style=for-the-badge&logo=swift&logoColor=white)](https://swift.org)
-[![Tests Passing](https://img.shields.io/badge/Tests-64%2F64%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
+[![Tests Passing](https://img.shields.io/badge/Tests-68%2F68%20Passed-34C759?style=for-the-badge&logo=xcode&logoColor=white)](Tests/)
 [![License MIT](https://img.shields.io/badge/License-MIT-007AFF?style=for-the-badge)](LICENSE)
 [![Data CC-BY-SA-4.0](https://img.shields.io/badge/Dictionaries-CC--BY--SA--4.0-2563EB?style=for-the-badge)](Resources/Dictionaries/FREQUENCY_DATA_LICENSE.md)
-[![Release](https://img.shields.io/badge/Release-v1.0.3-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-22C55E?style=for-the-badge&logo=apple)](https://github.com/zevatov/M-tovik/releases)
 
 <br/>
 
@@ -17,7 +17,7 @@
 
 <br/>
 
-[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#-возможности-v103) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Сборка ](#-сборка-из-исходников)
+[ Скачать M-tovik.dmg ](https://github.com/zevatov/M-tovik/releases/latest) • [ Возможности ](#возможности-v110) • [ Настройки ](docs/SETTINGS_GUIDE.md) • [ Сборка ](#сборка-из-исходников)
 
 </div>
 
@@ -52,7 +52,7 @@
 
 ---
 
-## Возможности v1.0.3
+## Возможности v1.1.0
 
 ### Клавиатура на трекпаде и Split-Zone мышь
 
@@ -60,7 +60,8 @@
 - **Физический 1:1 и изменяемый Glass HUD**: окно клавиатуры автоматически считывает физические миллиметры активного трекпада (`Air 13"`, `Air 15"`, `Pro 14"`, `Pro 16"`, `Magic Trackpad` или `Авто`), поддерживает ручное изменение размера за правый нижний угол и скрытие букв на клавишах.
 - **Наведение и 2D-байесовская коррекция (EN + RU)**: в режиме `Aim-and-Lift` палец подсвечивает клавишу при скольжении и печатает при отрыве, а по нажатию `Space` промахи по соседним клавишам исправляются по словарям (~57.8k RU / ~46.7k EN слов из [ReTypeR](https://github.com/zevatov/ReTypeR)) с QuickType-подсказками.
 - **Полноценная Split-Zone мышь**: верхняя полоса (настраивается от `15%` до `42%`, по умолчанию `35%`, в системном акцентном цвете macOS) управляет курсором, кликами, **зажатым перетаскиванием и ресайзом окон** (`leftMouseDragged`), а 2 пальца в любом месте трекпада скроллят и делают ПКМ.
-- **Прямой Unicode-ввод и изоляция курсора**: в режиме клавиатуры физический курсор отвязывается через `CGAssociateMouseAndMouseCursorPosition(false)` + `.cghidEventTap`, а символы вставляются напрямую через `CGEventKeyboardSetUnicodeString` без использования буфера обмена и переключения системной раскладки.
+- **Прямой Unicode-ввод и изоляция курсора**: в режиме клавиатуры физический курсор отвязывается через `CGAssociateMouseAndMouseCursorPosition(false)` + `.cghidEventTap` (который полностью останавливается при выходе в `IDLE`), а символы вставляются напрямую через `CGEventKeyboardSetUnicodeString` без использования буфера обмена и переключения системной раскладки.
+- **Поддержка macOS 27.3 и Liquid Glass**: проверка полного доступа ко всем приложениям (`kAXTrustedCheckTargetAllApplications`) в новом разделе **«Обход защиты системы и приложений»**, отключение `CGEventTap` в простое (чтобы не держать системный индикатор контроля в `IDLE`) и адаптивный контраст иконки на прозрачной строке меню.
 - **Taptic Engine и экспериментальные режимы (Beta)**: простой тумблер тихого тактильного отклика (`MTActuator` Whisper ID 1 / `0 dB`), опциональный **свайп-ввод словами** (**CoreML BiGRU-CTC** + Prefix Trie / DTW) с регулировкой силы от `20%` до `100%` и **Force Touch Shift**.
 - **Приватная статистика ввода**: счётчики введённых символов, слов и нажатий в настройках — без сохранения текста, логов и сетевых запросов.
 
@@ -81,8 +82,10 @@
 
 ## Требования
 
-- macOS **15.0+** (Sequoia / Tahoe)
-- Разрешение **Accessibility** (Универсальный доступ — для заморозки курсора в зоне клавиатуры и прямой вставки Unicode-событий)
+- macOS **15.0 – 27.3+** (Sequoia / Tahoe / macOS 27)
+- Разрешение управления вводом (для заморозки курсора в зоне клавиатуры и прямой вставки Unicode-событий):
+  - на **macOS 27.3+**: *Системные настройки → Конфиденциальность и безопасность → **Обход защиты системы и приложений*** → включить **«Управление Mac и всеми приложениями»** (*System & App Protection Override*);
+  - на **macOS 15–27.2**: *Системные настройки → Конфиденциальность и безопасность → **Универсальный доступ*** (*Accessibility*).
 
 ---
 
@@ -95,8 +98,8 @@
 1. Скачайте **[`M-tovik.dmg`](https://github.com/zevatov/M-tovik/releases/latest)** из раздела [Releases](https://github.com/zevatov/M-tovik/releases).
 2. Перетащите **M-tovik** в папку **Applications**.
 3. Запустите приложение из **Applications**. При первом запуске:
-   - Предоставьте разрешение **Accessibility** в окне онбординга — оно необходимо для изоляции курсора и ввода текста.
-   - Приложение подписано сертификатом Apple Development (Team ID `3ZMM724J2P`, Hardened Runtime) и **не нотаризовано** — Gatekeeper может потребовать `ПКМ → Открыть` при первом запуске; выданные разрешения сохраняются между обновлениями благодаря стабильному Team ID.
+   - Приложение подписано сертификатом Apple Development (Team ID `3ZMM724J2P`, Hardened Runtime) и **не нотаризовано** — если Gatekeeper заблокирует первый запуск, откройте *Системные настройки → Конфиденциальность и безопасность* и нажмите **«Всё равно открыть»**; выданные разрешения сохраняются между обновлениями благодаря стабильному Team ID.
+   - Предоставьте разрешение в окне онбординга: на **macOS 27.3+** разрешите **«Обход защиты системы и приложений»** с опцией **«Управление Mac и всеми приложениями»** (на macOS 15–27.2 — **«Универсальный доступ»**).
 
 ---
 

@@ -41,12 +41,12 @@ public struct OnboardingView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Универсальный доступ")
+                    Text(PermissionsManager.accessibilityPermissionTitle())
                         .font(.system(size: 12, weight: .semibold))
-                    Text("Подавление системного курсора в режиме клавиатуры и прямой ввод Unicode.")
+                    Text(PermissionsManager.accessibilityGuidance())
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(3)
                 }
 
                 Spacer()
@@ -91,7 +91,7 @@ public struct OnboardingView: View {
             }
         }
         .padding(20)
-        .frame(width: 440, height: 290)
+        .frame(width: 440, height: 310)
         .onAppear {
             permissions.refreshPermissions()
         }

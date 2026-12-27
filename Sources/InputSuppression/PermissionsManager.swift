@@ -2,6 +2,7 @@ import Foundation
 import ApplicationServices
 import AppKit
 import Carbon.HIToolbox
+import Darwin
 
 /// Protocol seam around macOS Accessibility, Input Monitoring, and Carbon Secure Input APIs
 /// so permission revocation, restoration, and password-field guards can be tested offline.
@@ -14,8 +15,56 @@ public protocol AccessibilityTrustProbing: AnyObject {
 public final class LiveAccessibilityTrustProbe: AccessibilityTrustProbing {
     public init() {}
 
+    /// On macOS 27.3+, Apple split Accessibility into per-app vs global "System & App Protection Override".
+    /// Dynamically resolve the SDK 27.3 `CFStringRef` constants so builds succeed on both Xcode 16 (macOS 15 CI)
+    /// and Xcode 27.3 while checking/requesting full all-applications trust at runtime on macOS 27.3+.
+    private static let allApplicationsTargetOption: (key: CFString, value: CFString)? = {
+        guard PermissionsManager.isSystemProtectionOverrideOS() else { return nil }
+        guard let key = loadHIServicesCFStringConstant("kAXTrustedCheckOptionTargetBundleIdentifier"),
+              let value = loadHIServicesCFStringConstant("kAXTrustedCheckTargetAllApplications") else {
+            return nil
+        }
+        return (key, value)
+    }()
+
+    private static func loadHIServicesCFStringConstant(_ symbolName: String) -> CFString? {
+        let candidatePaths = [
+            "/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/HIServices",
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+        ]
+        for path in candidatePaths {
+            guard let handle = dlopen(path, RTLD_LAZY | RTLD_NOLOAD) ?? dlopen(path, RTLD_LAZY) else {
+                continue
+            }
+            defer { dlclose(handle) }
+            if let sym = dlsym(handle, symbolName) {
+                return sym.assumingMemoryBound(to: Unmanaged<CFString>?.self).pointee?.takeUnretainedValue()
+            }
+        }
+        if let mainHandle = dlopen(nil, RTLD_LAZY) {
+            defer { dlclose(mainHandle) }
+            if let sym = dlsym(mainHandle, symbolName) {
+                return sym.assumingMemoryBound(to: Unmanaged<CFString>?.self).pointee?.takeUnretainedValue()
+            }
+        }
+        return nil
+    }
+
+    internal static func trustedCheckOptions(
+        prompt: Bool,
+        includeAllAppsTarget: Bool = PermissionsManager.isSystemProtectionOverrideOS()
+    ) -> [CFString: Any] {
+        var options: [CFString: Any] = [
+            kAXTrustedCheckOptionPrompt.takeUnretainedValue(): prompt
+        ]
+        if includeAllAppsTarget, let allApps = allApplicationsTargetOption {
+            options[allApps.key] = allApps.value
+        }
+        return options
+    }
+
     public func isProcessTrusted(prompt: Bool) -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeRetainedValue() as String: prompt] as CFDictionary
+        let options = Self.trustedCheckOptions(prompt: prompt) as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
     }
 
@@ -126,9 +175,55 @@ public final class PermissionsManager: ObservableObject, PermissionsChecking {
         }
     }
 
+    public static let accessibilitySettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+    )!
+    public static let legacyAccessibilitySettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    )!
+    public static let inputMonitoringSettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_ListenEvent"
+    )!
+    public static let legacyInputMonitoringSettingsURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+    )!
+
+    /// True on macOS 27.3+, where global UI/event control moved from "Accessibility"
+    /// to "System & App Protection Override" («Обход защиты системы и приложений»).
+    public static func isSystemProtectionOverrideOS(
+        version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> Bool {
+        if version.majorVersion > 27 { return true }
+        return version.majorVersion == 27 && version.minorVersion >= 3
+    }
+
+    public static func accessibilityPermissionTitle(
+        for version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> String {
+        isSystemProtectionOverrideOS(version: version)
+            ? "Обход защиты системы и приложений"
+            : "Универсальный доступ"
+    }
+
+    public static func accessibilityShortLabel(
+        for version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> String {
+        isSystemProtectionOverrideOS(version: version)
+            ? "Обход защиты"
+            : "Accessibility"
+    }
+
+    public static func accessibilityGuidance(
+        for version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion
+    ) -> String {
+        isSystemProtectionOverrideOS(version: version)
+            ? "Включите «Управление Mac и всеми приложениями» для подавления курсора и прямого ввода Unicode."
+            : "Подавление системного курсора в режиме клавиатуры и прямой ввод Unicode."
+    }
+
     public func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+        if !NSWorkspace.shared.open(Self.accessibilitySettingsURL) {
+            NSWorkspace.shared.open(Self.legacyAccessibilitySettingsURL)
         }
     }
 
@@ -141,8 +236,8 @@ public final class PermissionsManager: ObservableObject, PermissionsChecking {
     }
 
     public func openInputMonitoringSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
-            NSWorkspace.shared.open(url)
+        if !NSWorkspace.shared.open(Self.inputMonitoringSettingsURL) {
+            NSWorkspace.shared.open(Self.legacyInputMonitoringSettingsURL)
         }
     }
 }
